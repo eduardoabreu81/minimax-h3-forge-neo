@@ -12,7 +12,16 @@ MAX_HEADER_BYTES = 32 * 1024 * 1024
 ROLE_LABELS = {"dit": "diffusion model", "text_encoder": "text encoder",
                "video_vae": "video VAE", "audio_vae": "audio VAE",
                "ph3_text_encoder": "P-H3-Image text encoder", "ph3_vae": "P-H3-Image VAE",
-               "h3i_vae": "MiniMax-H3-Image VAE"}
+               "h3i_vae": "MiniMax-H3-Image VAE", "pk_text_encoder": "Qwen 3.5 text encoder", "pk_key": "Plato's Key"}
+
+# A Plato's Key (native/platos_key.py, experimental): a smaller Qwen 3.5 (or 3.8) language model and a key file that
+# projects its hidden states onto H3's 32B conditioning, selected together in place of H3's text encoder
+PK_KEY_TENSORS = ("R", "scale", "donor_mean", "target_mean")
+PK_DONOR_PREFIX = "model.language_model."
+PK_DONOR_KEY = f"{PK_DONOR_PREFIX}layers.0.linear_attn.A_log"
+PK_ALIGNMENTS = (None, "forced_qwen_seg")
+PK_TARGET_DIM = 5120
+PK_LORA_PREFIX = "te_lora."
 
 # MiniMax H3 itself, and PrunaAI's P-H3-Image (contracts.VARIANTS): the DiT files cannot tell them apart, so the selected
 # text encoder and VAE decide. The P-H3-Image VAE decodes one frame per latent: 3 channels x 1 x 16 x 16 outputs per token, where H3's has 4 frames
@@ -158,6 +167,14 @@ class ModelInfo:
     variant: str
 
 
+def _pk_role(keys):
+    if PK_DONOR_KEY in keys:
+        return "pk_text_encoder"
+    if all(k in keys for k in PK_KEY_TENSORS):
+        return "pk_key"
+    return None
+
+
 def _role(keys):
     clean = {k.removeprefix("model.diffusion_model.") for k in keys}
     if {"video_patch_proj.weight", "audio_patch_proj.weight",
@@ -271,7 +288,7 @@ def inspect_model(path):
         return None
     header = read_header(path)
     keys = set(header) - {"__metadata__"}
-    role = _ph3_role(header, keys) or _role(keys)
+    role = _ph3_role(header, keys) or _pk_role(keys) or _role(keys)
     if role is None:
         if suffix == ".gguf" and any(k.startswith("blk.") for k in keys):
             # llama.cpp keeps Qwen3-VL's vision tower in a separate mmproj file; unsloth's H3 file carries it inside
@@ -323,6 +340,11 @@ def is_prompt_expander(path) -> bool:
     return any(k.endswith("lm_head.weight") for k in keys) and any(k.endswith("embed_tokens.weight") for k in keys)
 
 
+def _expander_message(path) -> str:
+    return (f"{Path(path).name} is a prompt expander (a language model that writes prompts, as ComfyUI's Generate Text "
+            "node uses it), not a text encoder: deselect it and select H3's qwen3vl_32b_minimax_h3 text encoder.")
+
+
 def resolve_components(dit_path, module_paths):
     """The H3 checkpoint and the three modules selected under VAE / Text Encoder, checked before Forge loads them."""
     dit = inspect_model(dit_path)
@@ -333,29 +355,70 @@ def resolve_components(dit_path, module_paths):
         item = inspect_model(path)
         if item is None or item.role == "dit":
             if item is None and is_prompt_expander(path):
-                raise H3Error(f"{Path(path).name} is a prompt expander (a language model that writes prompts, as "
-                              "ComfyUI's Generate Text node uses it), not a text encoder: deselect it and select H3's "
-                              "qwen3vl_32b_minimax_h3 text encoder.")
+                raise H3Error(_expander_message(path))
             wanted = ("H3's text encoder and the MiniMax-H3-Image VAE" if dit.variant == "image" else
                       "the H3 text encoder, video VAE and audio VAE, or the P-H3-Image text encoder and VAE")
             raise H3Error(f"Unrecognized H3 component: {Path(path).name}. Select only {wanted}.")
         if item.role in resolved:
             raise H3Error(f"More than one H3 {ROLE_LABELS[item.role]} is selected.")
         resolved[item.role] = item
+    platos_key = _platos_key(resolved)
     if dit.variant == "image" or "h3i_vae" in resolved:
-        return _h3_image_components(resolved)
+        return _h3_image_components(resolved, platos_key)
     if any(role.startswith("ph3_") for role in resolved):
-        return _ph3_components(resolved)
-    if "text_encoder" in resolved and resolved["text_encoder"].quantization == "nvfp4":
+        return _ph3_components(resolved, platos_key)
+    if not platos_key and "text_encoder" in resolved and resolved["text_encoder"].quantization == "nvfp4":
         # Forge Neo loads it without a warning, but the conditioning comes out wrong (a prompt for a bird gave a dog)
         raise H3Error("The NVFP4 AWQ text encoder does not encode prompts correctly in Forge Neo yet. Select qwen3vl_32b_minimax_h3_int8_convrot or the bf16 text encoder.")
     for role in ("text_encoder", "video_vae", "audio_vae"):
         if role not in resolved:
             raise H3Error(f"Select the H3 {ROLE_LABELS[role]} in Forge's VAE / Text Encoder field.")
-    return Components(**resolved)
+    return Components(**resolved, experimental=platos_key)
 
 
-def _h3_image_components(resolved):
+def _platos_key(resolved) -> str:
+    """A selected Qwen 3.5 and Plato's Key become the text encoder (the Qwen 3.5 file stands for both); the experiment
+    in words, or "" without them."""
+    donor, key = resolved.pop("pk_text_encoder", None), resolved.pop("pk_key", None)
+    if donor is None and key is None:
+        return ""
+    if "text_encoder" in resolved or "ph3_text_encoder" in resolved:
+        raise H3Error("Two text encoders are selected: keep H3's Qwen3-VL 32B or the Qwen 3.5 with its Plato's Key, not "
+                      "both.")
+    if key is None and is_prompt_expander(donor.path):
+        # Comfy-Org's Qwen 3.5 9B, taken for H3's text encoder in issue #8; with a Plato's Key it can stand in for it
+        raise H3Error(_expander_message(donor.path) + " Experimental: with its Plato's Key selected too, it stands in "
+                      "for H3's text encoder.")
+    if donor is None or key is None:
+        missing = "Qwen 3.5 text encoder" if donor is None else "Plato's Key file (a minimax_h3_32b_pk_* file)"
+        raise H3Error(f"A Plato's Key text encoder needs the Qwen 3.5 text encoder and its Plato's Key: select the "
+                      f"{missing} too under VAE / Text Encoder.")
+    header = read_header(key.path)
+    metadata = header.get("__metadata__", {})
+    if metadata.get("alignment") not in PK_ALIGNMENTS:
+        raise H3Error(f"{key.path.name} is a Plato's Key for Gemma 4 or Inkling, which Forge Neo cannot run as a text "
+                      "encoder: select a Qwen 3.5 or Qwen 3.8 key.")
+    rows, width = header["R"]["shape"]
+    if width != PK_TARGET_DIM:
+        raise H3Error(f"{key.path.name} does not project onto H3's 5120-wide conditioning.")
+    try:
+        layers = len(json.loads(metadata["donor_layers"])) if metadata.get("donor_layers") else 1
+    except (ValueError, TypeError):
+        raise H3Error(f"{key.path.name}: its donor_layers metadata cannot be read.") from None
+    donor_header = read_header(donor.path)
+    hidden = donor_header[f"{PK_DONOR_PREFIX}layers.0.input_layernorm.weight"]["shape"][0]
+    # the width alone does not tell the donors apart (Gemma 4 E4B and Qwen 3.5 4B are both 2560 wide): each layer the
+    # key's LoRA names must exist in this file (Gemma 4 has attention in every layer, Qwen 3.5 in every fourth)
+    lora = {k[len(PK_LORA_PREFIX):].rsplit(".", 1)[0] for k in header if k.startswith(PK_LORA_PREFIX)}
+    unknown = [m for m in lora if f"{PK_DONOR_PREFIX}{m}.weight" not in donor_header]
+    if rows != layers * hidden or unknown:
+        raise H3Error(f"{key.path.name} is not made for {donor.path.name}: select the Plato's Key made for this text "
+                      "encoder (the same Qwen 3.5 or Qwen 3.8 size).")
+    resolved["text_encoder"] = donor
+    return f"Qwen 3.5 text encoder with the Plato's Key {key.path.name}"
+
+
+def _h3_image_components(resolved, platos_key=""):
     """MiniMax-H3-Image: its own diffusion model and image VAE with H3's text encoder, and no audio VAE. Two parts of
     P-H3-Image are let through as experiments (aoleg's fork, 0.9.1 and 0.11.1): its 4B text encoder, which Pruna
     distilled with its text connector to stand in for H3's 32B one in front of an H3 DiT, so its conditioning has the
@@ -381,8 +444,8 @@ def _h3_image_components(resolved):
     if "ph3_vae" in resolved:
         resolved["h3i_vae"] = resolved.pop("ph3_vae")
         parts.append("P-H3-Image VAE")
-    experimental = " + ".join(parts)
-    if "text_encoder" in resolved and resolved["text_encoder"].quantization == "nvfp4":
+    experimental = " + ".join(([platos_key] if platos_key else []) + parts)
+    if not platos_key and "text_encoder" in resolved and resolved["text_encoder"].quantization == "nvfp4":
         raise H3Error("The NVFP4 AWQ text encoder does not encode prompts correctly in Forge Neo yet. Select qwen3vl_32b_minimax_h3_int8_convrot or the bf16 text encoder.")
     for role in ("text_encoder", "h3i_vae"):
         if role not in resolved:
@@ -411,8 +474,11 @@ def image_grid(path) -> tuple[float, ...] | None:
     return grid_from_metadata(read_header(path).get("__metadata__"))
 
 
-def _ph3_components(resolved):
-    """P-H3-Image: its own text encoder and VAE, no audio VAE, and none of H3's components."""
+def _ph3_components(resolved, platos_key=""):
+    """P-H3-Image: its own text encoder and VAE, no audio VAE, and none of H3's components. A Qwen 3.5 with a Plato's
+    Key may stand in for its text encoder (experimental): both stand in for H3's 32B conditioning."""
+    if platos_key:
+        resolved["ph3_text_encoder"] = resolved.pop("text_encoder")
     mixed = [ROLE_LABELS[role] for role in ("text_encoder", "video_vae", "audio_vae") if role in resolved]
     if mixed:
         raise H3Error(f"P-H3-Image and MiniMax H3 components are mixed: deselect the H3 {' and the H3 '.join(mixed)}. "
@@ -422,4 +488,4 @@ def _ph3_components(resolved):
             raise H3Error(f"Select the {ROLE_LABELS[role]} in Forge's VAE / Text Encoder field: P-H3-Image needs its own "
                           "text encoder and VAE.")
     return Components(dit=resolved["dit"], text_encoder=resolved["ph3_text_encoder"], video_vae=resolved["ph3_vae"],
-                      audio_vae=None, variant=PH3_IMAGE)
+                      audio_vae=None, variant=PH3_IMAGE, experimental=platos_key)

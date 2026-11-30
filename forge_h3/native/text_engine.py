@@ -133,6 +133,61 @@ class PH3ImageTextEngine(MiniMaxH3TextEngine):
         return super().tokens(text, images, audios, videos)
 
 
+class PlatosKeyTextEngine(MiniMaxH3TextEngine):
+    """A Qwen 3.5 with a Plato's Key in place of the 32B encoder (pk_text_encoder.py, experimental): text only, as the
+    node's text-only keys encode it. The pictures, reference videos and audio labels stay out of the prompt (they reach
+    the DiT as VAE latents) and no vision block is marked. With a forced-segmentation key the prompt is cut into
+    Qwen3-VL tokens as H3 would, each encoded on its own with Qwen 3.5's tokenizer, and the encoder keeps one position
+    per Qwen3-VL token; other keys take Qwen 3.5's own tokens. In front of P-H3-Image (edit) a prompt with pictures
+    edits <Picture 1>, as PH3ImageTextEngine words it."""
+
+    def __init__(self, text_encoder, tokenizer, donor_tokenizer, edit=False):
+        super().__init__(text_encoder, tokenizer)
+        self.encoder = text_encoder
+        self.donor_tokenizer = donor_tokenizer
+        self.edit = edit
+
+    def __call__(self, texts: list[str], images: list = (), audios: int = 0, videos: list = ()) -> list:
+        if any(emphasis.uses_emphasis(text) for text in texts):
+            dynamic_args.last_extra_generation_params["Emphasis"] = "None"
+
+        zs = []
+        cache = {}
+        self.vision_spans = []
+        for line in texts:
+            if line not in cache:
+                tokens, segment = self.donor_tokens(edit_prompt(line) if self.edit and images else line)
+                self.encoder.segment = segment
+                try:
+                    cache[line] = self.text_encoder.encode_token_weights(tokens)[0]
+                finally:
+                    self.encoder.segment = None
+            zs.extend(cache[line])
+        return zs
+
+    def donor_tokens(self, text: str) -> tuple[list[list[tuple]], list[int] | None]:
+        from .platos_key import forced_segmentation
+
+        def encode(piece):
+            return self.donor_tokenizer.encode(piece, add_special_tokens=False)
+
+        segment = None
+        if not text:
+            donor = []
+        elif self.encoder.pk_key.is_forced:
+            batches = self.tokenizer.tokenize_with_weights(text, disable_weights=True)
+            if len(batches) != 1:
+                raise ValueError("[MiniMax H3] the prompt is longer than the text encoder accepts")
+            target = [token for token, _ in batches[0]]
+            hf = self.tokenizer.tokenizer
+            donor, segment = forced_segmentation(target, lambda token: hf.decode([token]), encode)
+        else:
+            donor = encode(text)
+        if not donor:
+            return [[(PAD, 1.0)]], None
+        return [[(token, 1.0) for token in donor]], segment
+
+
 class H3ImageTextEngine(MiniMaxH3TextEngine):
     """MiniMax-H3-Image: H3's text encoder and presentation, with the pictures labelled "Picture i: "; the prompt is
     used as it is and names them <Picture 1>, <Picture 2>, ..."""

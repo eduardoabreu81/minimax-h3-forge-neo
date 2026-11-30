@@ -7,7 +7,7 @@
 <div align="center">
 
 [![Forge Neo](https://img.shields.io/badge/Forge-Neo-blue)](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo)
-[![Version](https://img.shields.io/badge/Version-0.9.0-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
+[![Version](https://img.shields.io/badge/Version-0.10.0-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
 ![Status](https://img.shields.io/badge/Status-Work_in_progress-orange)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-green)](LICENSE)
 
@@ -45,6 +45,13 @@ Generate **videos with sound** with **[MiniMax H3](https://github.com/MiniMax-AI
 ---
 
 ## 🆕 What's New
+
+### v0.10.0 - Smaller Text Encoders
+
+- **Smaller text encoders (experimental):** a **Qwen 3.5** (2B, 4B or 9B) or **Qwen 3.8 27B** with its **Plato's Key** can take the place of H3's 32B text encoder. With the 2B, reading the prompt takes about 5 GB of VRAM instead of about 27 GB. It works with H3, MiniMax-H3-Image and P-H3-Image (in place of its own text encoder). Select the Qwen 3.5 file and its key under **VAE / Text Encoder**; the keys and the method are by [alisson-anjos](https://github.com/alisson-anjos/ComfyUI-H3-Text-Encoders). See the [wiki page](https://github.com/eduardoabreu81/minimax-h3-forge-neo/wiki/Smaller-Text-Encoders) for the files, clips and stills
+- It needs Forge Neo from **October 21, 2026** or later, which has the Qwen 3.5 it runs on
+- **Faster Never OOM with a LoRA** ([#13](https://github.com/eduardoabreu81/minimax-h3-forge-neo/issues/13)): the layers Never OOM moves out of VRAM keep their INT8 and W4A8 weights instead of being rebuilt with the LoRA at every step
+- **Checked on a GPU** (A40, 48 GB): clips with the 2B, 4B, 9B and 27B next to the 32B, a first-frame clip, and MiniMax-H3-Image and P-H3-Image stills with each size
 
 ### v0.9.0 - MiniMax-H3-Image
 
@@ -212,6 +219,14 @@ Every prompt, the exact settings and the generation times - plus more clips, Fas
 - **Editing** in img2img: the input image is `<Picture 1>`, the ImageStitch gallery the next ones. A short instruction ("put the hat from `<Picture 2>` on him") is sent as `Edit <Picture 1>. ...`, as in PrunaAI's workflow
 - PrunaAI's prompt upsampler (a 9B language model) is not included: write the detailed prompt yourself, or let another LLM expand it
 
+### 🪶 Smaller Text Encoders (Experimental)
+
+- A **Qwen 3.5** (2B, 4B or 9B) or **Qwen 3.8 27B** with its **Plato's Key** in place of H3's 32B text encoder: from about 5 GB of VRAM to read the prompt with the 2B, instead of about 27 GB
+- Works with **H3**, **MiniMax-H3-Image** and **P-H3-Image**; select the Qwen 3.5 file and the key made for it, with the usual VAEs
+- Spoken lines stay whole and stills keep their written text in our tests; the console and the infotext mark it as an experiment
+- The text encoder reads the text only: pictures and reference videos reach the model through the VAE, as before
+- Files, clips side by side and stills: [Smaller Text Encoders](https://github.com/eduardoabreu81/minimax-h3-forge-neo/wiki/Smaller-Text-Encoders) in the wiki
+
 ### 🖼️ First and Last Frame
 
 - **img2img** - your input image becomes the first frame of the video
@@ -332,6 +347,13 @@ MiniMax-H3-Image has its own license, different from H3's: a company with more t
 
 Instead of its checkpoint, H3's own `minimax_h3_fl2va` checkpoint with PrunaAI's [p-h3-image_lora_bf16](https://huggingface.co/PrunaAI/P-H3-Image-Comfy/blob/main/loras/p-h3-image_lora_bf16.safetensors) at weight 1 should work too. P-H3-Image has its own license terms - read its model card before using it.
 
+**Smaller text encoder (experimental)** - a Qwen 3.5 and **the key made for it**, both in `models/text_encoder`, selected together in place of H3's text encoder (the 4B and Qwen 3.8 27B are in the [wiki](https://github.com/eduardoabreu81/minimax-h3-forge-neo/wiki/Smaller-Text-Encoders)):
+
+| Part | Text encoder (Comfy-Org) | Key (Alissonerdx) |
+| :--- | :--- | :--- |
+| Qwen 3.5 2B - the smallest | [qwen3.5_2b_bf16](https://huggingface.co/Comfy-Org/Qwen3.5/blob/main/text_encoders/qwen3.5_2b_bf16.safetensors) (4.5 GB) | [minimax_h3_32b_pk_lora_qwen3.5_2b](https://huggingface.co/Alissonerdx/TE-PK-Minimax-H3/blob/main/qwen3.5/minimax_h3_32b_pk_lora_qwen3.5_2b.safetensors) |
+| Qwen 3.5 9B | [qwen3.5_9b_int8_convrot](https://huggingface.co/Comfy-Org/Qwen3.5/blob/main/text_encoders/qwen3.5_9b_int8_convrot.safetensors) (9.7 GB) | [minimax_h3_32b_pk_lora_qwen3.5_9b](https://huggingface.co/Alissonerdx/TE-PK-Minimax-H3/blob/main/qwen3.5/minimax_h3_32b_pk_lora_qwen3.5_9b.safetensors) |
+
 6. **FFmpeg** writes the videos: if your machine has none, the extension installs it by itself when Forge starts. To use your own, keep it on the `PATH` or set its path in **Settings** → **MiniMax H3**
 7. Pick the **h3** UI preset, the checkpoint, and **all three** of the text encoder, the video VAE and the audio VAE under **VAE / Text Encoder**
 
@@ -437,6 +459,7 @@ With the default range, a person or object turning on itself may "morph" instead
 - **[lightx2v](https://github.com/ModelTC/Minimax-H3-Turbo)** - turbo LoRA settings
 - **[alibaba-pai](https://huggingface.co/alibaba-pai)** - the Fun ControlNet-Union and the Acc 8-Step LoRAs
 - **[akatz-ai](https://huggingface.co/akatz-ai/MiniMax-H3-Character-Swap-LoRA)** - the Character Swap LoRA
+- **[alisson-anjos](https://github.com/alisson-anjos/ComfyUI-H3-Text-Encoders)** - the Plato's Key text encoders for H3 (keys at [Alissonerdx/TE-PK-Minimax-H3](https://huggingface.co/Alissonerdx/TE-PK-Minimax-H3)), after [Plato's Key](https://hazyresearch.stanford.edu/blog/2026-11-25-platos-key) by Hazy Research; Comfy-Org for the Qwen 3.5 files
 - **[Krea 2](https://huggingface.co/Comfy-Org/Krea-2)** - the reference pictures in the examples were made with Krea 2 Turbo in Forge Neo
 - **Example sources** - walk and dunk videos from [Pexels](https://www.pexels.com); dance cover by [Innah Bee](https://www.youtube.com/shorts/KEh0kEMlVPc); Hatsune Miku © Crypton Future Media, INC. ([piapro.net](https://piapro.net)), used without commercial purpose
 

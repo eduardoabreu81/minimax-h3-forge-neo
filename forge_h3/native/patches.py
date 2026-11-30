@@ -19,7 +19,17 @@ from huggingface_guess import detection, model_list
 from transformers.modeling_utils import no_init_weights
 
 from ..contracts import raise_pending_error
-from . import filebacked, gguf_vision, h3_image, model, ph3, release, taeh3, vae
+from . import (
+    filebacked,
+    gguf_vision,
+    h3_image,
+    model,
+    ph3,
+    platos_key,
+    release,
+    taeh3,
+    vae,
+)
 from .engine import MiniMaxH3Engine
 from .islands import floating_dtype, fp32_islands, restore_fp32
 from .text_encoder import PH3ImageQwen3VL, Qwen3VL32B
@@ -34,6 +44,8 @@ TE_PREFIX = "qwen3vl_32b.transformer."
 # a small uint8 tensor that is not a weight; Forge's attention runs instead
 ATTENTION_CONFIG_SUFFIX = ".comfy_attention.config"
 
+MISSING_PK = ("A Plato's Key text encoder needs both files: the Qwen 3.5 text encoder and its Plato's Key, under VAE / "
+              "Text Encoder")
 MISSING_TE = ("MiniMax H3 needs its Qwen3-VL 32B text encoder: select a qwen3vl_32b_minimax_h3 file under VAE / Text "
               "Encoder")
 
@@ -112,12 +124,21 @@ def _hook_replace_state_dict() -> None:
         if not isinstance(guess, model.MiniMaxH3):
             return original(sd, asd, *rest)
         # the image models' text encoder and VAEs first: their VAEs also have every key H3's video VAE is recognized by
+        te = f"{guess.text_encoder_key_prefix[0]}{TE_PREFIX}"
         if ph3.is_text_encoder(asd):
-            _replace(sd, f"{guess.text_encoder_key_prefix[0]}{TE_PREFIX}", ph3.convert_text_encoder(asd))
+            _replace(sd, te, ph3.convert_text_encoder(asd))
+        elif platos_key.is_donor(asd):
+            # a Qwen 3.5 with a Plato's Key (experimental): the two files share the text encoder's prefix
+            _replace(sd, f"{te}{platos_key.DONOR_PREFIX}",
+                     {k[len(platos_key.DONOR_PREFIX):]: v for k, v in platos_key.donor_state_dict(asd).items()})
+        elif platos_key.is_key(asd):
+            from ..models import read_header
+            metadata = read_header(rest[-1]).get("__metadata__", {})
+            _replace(sd, f"{te}{platos_key.PREFIX}", platos_key.convert_key(asd, metadata))
         elif h3_image.is_vae(asd) or ph3.is_vae(asd):
             _replace(sd, f"{guess.vae_key_prefix[0]}video.", vae.convert_video_vae(asd))
         elif _is_h3_text_encoder(asd):
-            _replace(sd, f"{guess.text_encoder_key_prefix[0]}{TE_PREFIX}", asd)
+            _replace(sd, te, asd)
         elif vae.is_video_vae(asd):
             _replace(sd, f"{guess.vae_key_prefix[0]}video.", vae.convert_video_vae(asd))
         elif vae.is_audio_vae(asd):
@@ -182,6 +203,25 @@ def _file_backed(name: str, module, storages: set[int]) -> None:
     print(f"[MiniMax H3] {name}: {backed / 2**30:.1f} of {total / 2**30:.1f} GiB stay file-backed in system RAM")
 
 
+def _load_platos_key(original, guess, component_name, lib_name, cls_name, repo_path, state_dict):
+    """A Qwen 3.5 with a Plato's Key in place of H3's 32B encoder: built by the same Forge loader branch, with the
+    donor's sizes and the key's shapes read from the state dict first."""
+    if f"{platos_key.PREFIX}R" not in state_dict or not any(k.startswith(platos_key.DONOR_PREFIX) for k in state_dict):
+        raise_pending_error()
+        raise ValueError(MISSING_PK)
+    from . import pk_text_encoder
+
+    if not pk_text_encoder.available():
+        raise ValueError(pk_text_encoder.MISSING_FORGE)
+    build = functools.partial(pk_text_encoder.PlatosKeyQwen35, sizes=platos_key.donor_config(state_dict),
+                              spec=platos_key.KeySpec.from_state_dict(state_dict))
+    storages = filebacked.file_storages(state_dict)
+    with _swapped(llama, "Qwen3VL", build):
+        text_encoder = original(guess, component_name, lib_name, cls_name, repo_path, state_dict)
+    _file_backed("Plato's Key text encoder", text_encoder, storages)
+    return text_encoder
+
+
 def _hook_components() -> None:
     original = loader.load_huggingface_component
 
@@ -210,6 +250,8 @@ def _hook_components() -> None:
                 # the selection check before Forge loads (integration.before_process) says which file is wrong
                 raise_pending_error()
                 raise ValueError(MISSING_TE)
+            if f"{platos_key.PREFIX}R" in state_dict or any(k.startswith(platos_key.DONOR_PREFIX) for k in state_dict):
+                return _load_platos_key(original, guess, component_name, lib_name, cls_name, repo_path, state_dict)
             if ph3.is_text_encoder(state_dict):
                 # P-H3-Image's Qwen3-VL 4B, built from its own config instead of H3's 32B one
                 storages = filebacked.file_storages(state_dict)

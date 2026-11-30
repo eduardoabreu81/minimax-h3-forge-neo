@@ -20,3 +20,5 @@ venv/
 *.zip
 *.safetensors
 *.gguf
+# the 32B encoder's first-position sink for the Plato's Key text encoders (20 KB, measured on the pod)
+!forge_h3/native/huggingface/MiniMax-H3/token0_sink.safetensors

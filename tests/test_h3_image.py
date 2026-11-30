@@ -143,7 +143,8 @@ class ComponentTests(Files, unittest.TestCase):
         # Comfy-Org's Qwen3.5 9B for ComfyUI's Generate Text node, taken for the text encoder in issue #8
         dit, vae = self.file("minimax_h3_image_pruned_int8_convrot"), self.file("minimax_h3_image_vae_fp16")
         expander = self.file("qwen3.5_9b_w4a8_gptq")
-        self.assertIsNone(inspect_model(expander))
+        # a Qwen 3.5, which a Plato's Key turns into a text encoder (test_platos_key.py), and alone the expander it is
+        self.assertEqual(inspect_model(expander).role, "pk_text_encoder")
         with self.assertRaisesRegex(H3Error, "qwen3.5_9b_w4a8_gptq.safetensors is a prompt expander.*qwen3vl_32b_minimax_h3"):
             resolve_components(dit, [expander, vae])
         # another unknown file gets the list the variant needs
@@ -446,6 +447,18 @@ class EngineTests(unittest.TestCase):
     def variant(self, dit, encoder, video, audio):
         return self.module.component_variant({"transformer": dit, "text_encoder": encoder,
                                               "vae": types.SimpleNamespace(video=video, audio=audio)})
+
+    def test_platos_key_follows_the_vae(self):
+        # a Qwen 3.5 with a Plato's Key (test_platos_key.py) stands in for H3's encoder or P-H3-Image's
+        image_dit = types.SimpleNamespace(audio_patch_proj=None)
+        h3_dit = types.SimpleNamespace(audio_patch_proj=object())
+        pk = torch.nn.Module()
+        pk.pk_key = torch.nn.Module()
+        with torch.device("meta"):
+            ph3_vae = self.module.ph3.PH3ImageVAE(num_layers=1)
+        self.assertEqual(self.variant(h3_dit, pk, object(), object()), H3)
+        self.assertEqual(self.variant(h3_dit, pk, ph3_vae, None), PH3_IMAGE)
+        self.assertEqual(self.variant(image_dit, pk, self.image_vae, None), H3_IMAGE)
 
     def test_variants(self):
         image_dit = types.SimpleNamespace(audio_patch_proj=None)

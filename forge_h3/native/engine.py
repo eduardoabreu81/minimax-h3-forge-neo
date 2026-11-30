@@ -33,7 +33,12 @@ from . import dit, fun_control, h3_image, ph3
 from .layout import FRAME_RESCALE, prompt_memory
 from .model import AUDIO_SHIFT, VIDEO_SHIFT, MiniMaxH3
 from .streams import Generation, stream_shapes
-from .text_engine import H3ImageTextEngine, MiniMaxH3TextEngine, PH3ImageTextEngine
+from .text_engine import (
+    H3ImageTextEngine,
+    MiniMaxH3TextEngine,
+    PH3ImageTextEngine,
+    PlatosKeyTextEngine,
+)
 
 TEXT_ENGINES = {H3: MiniMaxH3TextEngine, PH3_IMAGE: PH3ImageTextEngine, H3_IMAGE: H3ImageTextEngine}
 
@@ -115,6 +120,9 @@ def component_variant(components) -> str:
             raise H3Error("MiniMax-H3-Image components are mixed: it takes its own diffusion model and image VAE with "
                           "H3's text encoder, and no audio VAE.")
         return H3_IMAGE
+    if getattr(components["text_encoder"], "pk_key", None) is not None:
+        # a Qwen 3.5 with a Plato's Key (experimental) stands in for either encoder: the VAE says which model it is
+        return PH3_IMAGE if pair.audio is None else H3
     if connector != (pair.audio is None):
         raise H3Error("P-H3-Image and MiniMax H3 components are mixed: P-H3-Image takes its own text encoder and VAE, "
                       "H3 its own text encoder, video VAE and audio VAE.")
@@ -143,8 +151,16 @@ class MiniMaxH3Engine(ForgeDiffusionEngine):
         unet = UnetPatcher.from_model(model=huggingface_components["transformer"], diffusers_scheduler=None,
                                       k_predictor=self._h3_predictor(estimated_config), config=estimated_config)
 
-        self.text_processing_engine_h3 = TEXT_ENGINES[self.variant](text_encoder=clip.cond_stage_model.qwen3vl_32b,
-                                                                    tokenizer=clip.tokenizer.qwen3vl_32b)
+        if getattr(huggingface_components["text_encoder"], "pk_key", None) is not None:
+            # a Qwen 3.5 with a Plato's Key in place of the 32B encoder or P-H3-Image's (experimental)
+            from .pk_text_encoder import donor_tokenizer
+            self.text_processing_engine_h3 = PlatosKeyTextEngine(text_encoder=clip.cond_stage_model.qwen3vl_32b,
+                                                                 tokenizer=clip.tokenizer.qwen3vl_32b,
+                                                                 donor_tokenizer=donor_tokenizer(),
+                                                                 edit=self.variant == PH3_IMAGE)
+        else:
+            self.text_processing_engine_h3 = TEXT_ENGINES[self.variant](text_encoder=clip.cond_stage_model.qwen3vl_32b,
+                                                                        tokenizer=clip.tokenizer.qwen3vl_32b)
 
         self.forge_objects = ForgeObjects(unet=unet, clip=clip, vae=vae, clipvision=None)
         self.forge_objects_original = self.forge_objects.shallow_copy()
