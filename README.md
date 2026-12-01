@@ -207,7 +207,7 @@ Every prompt, the exact settings and the generation times - plus more clips, Fas
 - Pick the **h3i** UI preset (H3-Image LCM, Simple, 6 steps, CFG 1, 2048x2048), then its checkpoint, **H3's text encoder** and **its own VAE** - no video VAE, no audio VAE
 - **Less VRAM:** P-H3-Image's text encoder (about 5 GB instead of 15 GB) can take the place of H3's. It is an experiment: the model was not released with it, but it gives good results in tests
 - The extension recognizes it from the files and sets **Output** to **Still image** by itself. Euler at 8 steps on the **H3-Image 8-step** schedule is a good alternative, a little closer to long prompts in our tests; Euler on Simple leaves grain
-- **Bigger is better:** 2048x2048 is the smallest size it is made for, and MiniMax gets its best results around 4096x4096
+- **Bigger is better:** 2048x2048 is the smallest size it is made for, and MiniMax gets its best results around 4096x4096. Forge's Width and Height sliders usually stop at 2048: [Resolution Plus](https://github.com/eduardoabreu81/sd-resolution-plus-neo) raises them to 8192 and adds presets by megapixels
 - **Editing** in img2img: the input image is `<Picture 1>`, the ImageStitch gallery the next ones, up to 16 in all. Name them in the prompt: "put the hat from `<Picture 2>` on the man in `<Picture 1>`"
 - It follows **long, detailed English descriptions** of the whole picture best. MiniMax's prompt expander is not included: write the detailed prompt yourself, or let another LLM expand it
 
@@ -436,6 +436,7 @@ With the default range, a person or object turning on itself may "morph" instead
 - A **reference video** does not need to be large: at about 288×512 it still shows the motion, and the clip is faster and lighter on memory
 - To **swap a character**, the [Character Swap LoRA](https://huggingface.co/akatz-ai/MiniMax-H3-Character-Swap-LoRA) works best on 4-5 second shots; see [Character Swap](https://github.com/eduardoabreu81/minimax-h3-forge-neo/wiki/Character-Swap) on the wiki
 - The **Acc 8-Step LoRAs** are made for the **Euler** sampler and 8 steps; use the FL2VA one with FL2VA checkpoints and the Ref2VA one with Ref2VA checkpoints
+- For still images above 2048x2048, install [Resolution Plus](https://github.com/eduardoabreu81/sd-resolution-plus-neo): Forge's Width and Height sliders usually stop at 2048, and it raises them to 8192, with presets by megapixels (4, 8, 16 MP) and a ratio lock
 - Restart Forge before changing the text encoder
 - Keep the same seed when comparing settings
 - Keep the MP4 and the JSON file saved next to it - it records the settings
