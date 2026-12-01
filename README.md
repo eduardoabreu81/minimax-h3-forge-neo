@@ -7,7 +7,7 @@
 <div align="center">
 
 [![Forge Neo](https://img.shields.io/badge/Forge-Neo-blue)](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo)
-[![Version](https://img.shields.io/badge/Version-0.11.0-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
+[![Version](https://img.shields.io/badge/Version-0.10.0-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
 ![Status](https://img.shields.io/badge/Status-Work_in_progress-orange)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-green)](LICENSE)
 
@@ -46,18 +46,15 @@ Generate **videos with sound** with **[MiniMax H3](https://github.com/MiniMax-AI
 
 ## 🆕 What's New
 
-### v0.11.0 - Cleaner Still Images
-
-- **Cleaner MiniMax-H3-Image stills (experimental):** select TensorForger's **Steppe** translator and a **FLUX.2 VAE** next to the MiniMax-H3-Image VAE, and the picture is decoded by the FLUX.2 VAE instead of H3-Image's own decoder: the fine grain at 100% zoom goes away and the texture stays. It costs about 10-25 seconds more per 4 MP picture on an 8 GB card, and helps most when you crop, print or upscale. Comparison crops in the [wiki](https://github.com/eduardoabreu81/minimax-h3-forge-neo/wiki/Image-Decoders)
-- **Ostris H3 Image VAE** works as a plain swap for the MiniMax-H3-Image VAE: less grain at no extra cost, slightly softer texture
-- **Checked on an 8 GB RTX 2070** with 32 GB of RAM: MiniMax-H3-Image W4A8 with the Qwen 3.5 2B and its key at 2688x1536, with each of the three decoders
-
-### v0.10.0 - Smaller Text Encoders
+### v0.10.0 - Smaller Text Encoders and Cleaner Still Images
 
 - **Smaller text encoders (experimental):** a **Qwen 3.5** (2B, 4B or 9B) or **Qwen 3.8 27B** with its **Plato's Key** can take the place of H3's 32B text encoder. With the 2B, reading the prompt takes about 5 GB of VRAM instead of about 27 GB. It works with H3, MiniMax-H3-Image and P-H3-Image (in place of its own text encoder). Select the Qwen 3.5 file and its key under **VAE / Text Encoder**; the keys and the method are by [alisson-anjos](https://github.com/alisson-anjos/ComfyUI-H3-Text-Encoders). See the [wiki page](https://github.com/eduardoabreu81/minimax-h3-forge-neo/wiki/Smaller-Text-Encoders) for the files, clips and stills
 - It needs Forge Neo from **October 21, 2026** or later, which has the Qwen 3.5 it runs on
 - **Faster Never OOM with a LoRA** ([#13](https://github.com/eduardoabreu81/minimax-h3-forge-neo/issues/13)): the layers Never OOM moves out of VRAM keep their INT8 and W4A8 weights instead of being rebuilt with the LoRA at every step
 - **Checked on a GPU** (A40, 48 GB): clips with the 2B, 4B, 9B and 27B next to the 32B, a first-frame clip, and MiniMax-H3-Image and P-H3-Image stills with each size
+- **Cleaner MiniMax-H3-Image stills (experimental):** select TensorForger's **Steppe** translator and a **FLUX.2 VAE** next to the MiniMax-H3-Image VAE, and the picture is decoded by the FLUX.2 VAE instead of H3-Image's own decoder: the fine grain at 100% zoom goes away and the texture stays. It costs about 10-25 seconds more per 4 MP picture on an 8 GB card, and helps most when you crop, print or upscale. Comparison crops in the [wiki](https://github.com/eduardoabreu81/minimax-h3-forge-neo/wiki/Image-Decoders)
+- **Ostris H3 Image VAE** works as a plain swap for the MiniMax-H3-Image VAE: less grain at no extra cost, slightly softer texture
+- **Checked on an 8 GB RTX 2070** with 32 GB of RAM: MiniMax-H3-Image W4A8 with the Qwen 3.5 2B and its key at 2688x1536, with each of the three decoders
 
 ### v0.9.0 - MiniMax-H3-Image
 
