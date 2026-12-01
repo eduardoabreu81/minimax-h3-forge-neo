@@ -12,7 +12,14 @@ MAX_HEADER_BYTES = 32 * 1024 * 1024
 ROLE_LABELS = {"dit": "diffusion model", "text_encoder": "text encoder",
                "video_vae": "video VAE", "audio_vae": "audio VAE",
                "ph3_text_encoder": "P-H3-Image text encoder", "ph3_vae": "P-H3-Image VAE",
-               "h3i_vae": "MiniMax-H3-Image VAE", "pk_text_encoder": "Qwen 3.5 text encoder", "pk_key": "Plato's Key"}
+               "h3i_vae": "MiniMax-H3-Image VAE", "pk_text_encoder": "Qwen 3.5 text encoder", "pk_key": "Plato's Key",
+               "steppe": "Steppe translator", "flux2_vae": "FLUX.2 VAE"}
+
+# Steppe H3 -> FLUX.2 (native/steppe.py, experimental): a latent translator and the FLUX.2 VAE that decodes its output,
+# selected next to the MiniMax-H3-Image VAE to decode its stills
+STEPPE_KEYS = ("linear_base.weight", "residual_std", "input_conv.weight", "source_encoder.input_conv.weight")
+STEPPE_SOURCE_CHANNELS = 24
+FLUX2_PACKED_CHANNELS = 128
 
 # A Plato's Key (native/platos_key.py, experimental): a smaller Qwen 3.5 (or 3.8) language model and a key file that
 # projects its hidden states onto H3's 32B conditioning, selected together in place of H3's text encoder
@@ -175,6 +182,15 @@ def _pk_role(keys):
     return None
 
 
+def _decoder_role(header, keys):
+    if all(k in keys for k in STEPPE_KEYS):
+        return "steppe"
+    bn = header.get("bn.running_mean")
+    if isinstance(bn, dict) and bn.get("shape") == [FLUX2_PACKED_CHANNELS] and "decoder.conv_in.weight" in keys:
+        return "flux2_vae"
+    return None
+
+
 def _role(keys):
     clean = {k.removeprefix("model.diffusion_model.") for k in keys}
     if {"video_patch_proj.weight", "audio_patch_proj.weight",
@@ -288,7 +304,7 @@ def inspect_model(path):
         return None
     header = read_header(path)
     keys = set(header) - {"__metadata__"}
-    role = _ph3_role(header, keys) or _pk_role(keys) or _role(keys)
+    role = _ph3_role(header, keys) or _pk_role(keys) or _decoder_role(header, keys) or _role(keys)
     if role is None:
         if suffix == ".gguf" and any(k.startswith("blk.") for k in keys):
             # llama.cpp keeps Qwen3-VL's vision tower in a separate mmproj file; unsloth's H3 file carries it inside
@@ -363,8 +379,9 @@ def resolve_components(dit_path, module_paths):
             raise H3Error(f"More than one H3 {ROLE_LABELS[item.role]} is selected.")
         resolved[item.role] = item
     platos_key = _platos_key(resolved)
+    decoder = _steppe_decoder(resolved)
     if dit.variant == "image" or "h3i_vae" in resolved:
-        return _h3_image_components(resolved, platos_key)
+        return _h3_image_components(resolved, " + ".join(p for p in (platos_key, decoder) if p))
     if any(role.startswith("ph3_") for role in resolved):
         return _ph3_components(resolved, platos_key)
     if not platos_key and "text_encoder" in resolved and resolved["text_encoder"].quantization == "nvfp4":
@@ -416,6 +433,30 @@ def _platos_key(resolved) -> str:
                       "encoder (the same Qwen 3.5 or Qwen 3.8 size).")
     resolved["text_encoder"] = donor
     return f"Qwen 3.5 text encoder with the Plato's Key {key.path.name}"
+
+
+def _steppe_decoder(resolved) -> str:
+    """A selected Steppe translator and FLUX.2 VAE decode MiniMax-H3-Image stills through the FLUX.2 VAE (experimental);
+    the experiment in words, or "" without them."""
+    translator, flux2 = resolved.pop("steppe", None), resolved.pop("flux2_vae", None)
+    if translator is None and flux2 is None:
+        return ""
+    if resolved["dit"].variant != "image":
+        raise H3Error("The Steppe translator and the FLUX.2 VAE decode MiniMax-H3-Image stills only: deselect them for "
+                      "this checkpoint.")
+    if translator is None or flux2 is None:
+        missing = "Steppe translator (steppe_h3_to_flux_2)" if translator is None else "FLUX.2 VAE (flux2-vae)"
+        raise H3Error(f"Decoding through the FLUX.2 VAE needs the Steppe translator and the FLUX.2 VAE: select the "
+                      f"{missing} too under VAE / Text Encoder, next to the MiniMax-H3-Image VAE.")
+    if read_header(translator.path)["linear_base.weight"]["shape"][1] != STEPPE_SOURCE_CHANNELS:
+        raise H3Error(f"{translator.path.name} does not translate MiniMax-H3-Image latents: select "
+                      "steppe_h3_to_flux_2.")
+    flux2_header = read_header(flux2.path)
+    if flux2.quantization != "plain" or any(v["dtype"].startswith("F8") for k, v in flux2_header.items()
+                                            if k != "__metadata__"):
+        raise H3Error(f"{flux2.path.name} is a quantized FLUX.2 VAE: select the plain flux2-vae (or the FLUX.2 small "
+                      "decoder) for the Steppe translator.")
+    return f"Steppe decoder {translator.path.name} with {flux2.path.name}"
 
 
 def _h3_image_components(resolved, platos_key=""):

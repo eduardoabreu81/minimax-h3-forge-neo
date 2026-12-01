@@ -134,6 +134,9 @@ class MiniMaxH3Engine(ForgeDiffusionEngine):
     # MiniMax H3; P-H3-Image (contracts.PH3_IMAGE), the same DiT with its own text encoder and single-frame VAE, told
     # apart by the loaded text encoder; or MiniMax-H3-Image (contracts.H3_IMAGE), told apart by its DiT without audio
     variant = H3
+    # the Steppe translator's ModelPatcher and the FLUX.2 VAE, when MiniMax-H3-Image stills decode through it
+    steppe = None
+    steppe_vae = None
 
     def __init__(self, estimated_config, huggingface_components):
         super().__init__(estimated_config, huggingface_components)
@@ -147,6 +150,16 @@ class MiniMaxH3Engine(ForgeDiffusionEngine):
         vae.latent_channels = 24
         # P-H3-Image has no audio VAE; its stills never decode audio
         self.audio_vae = VAE(model=pair.audio, dtype=torch.float32) if pair.audio is not None else None
+        # MiniMax-H3-Image stills decoded through the FLUX.2 VAE by the Steppe translator (steppe.py, experimental)
+        self.steppe = self.steppe_vae = None
+        decoder = getattr(pair, "steppe_decoder", None)
+        if decoder is not None:
+            from backend.patcher.base import ModelPatcher
+
+            translator, flux2 = decoder
+            self.steppe = ModelPatcher(translator, load_device=memory_management.vae_device(),
+                                       offload_device=memory_management.vae_offload_device())
+            self.steppe_vae = VAE(model=flux2, is_flux2=True)
 
         unet = UnetPatcher.from_model(model=huggingface_components["transformer"], diffusers_scheduler=None,
                                       k_predictor=self._h3_predictor(estimated_config), config=estimated_config)
@@ -446,6 +459,24 @@ class MiniMaxH3Engine(ForgeDiffusionEngine):
             self.first_frame = x[:1].float().mul(0.5).add(0.5).clamp(0.0, 1.0).movedim(1, -1).cpu()
         return torch.zeros((1, 1, 1, 1), device=x.device)
 
+    def _steppe_decode(self, video: torch.Tensor) -> torch.Tensor:
+        """A MiniMax-H3-Image still's latent [1, 24, 1, h, w] translated to the FLUX.2 VAE's latent by Steppe and decoded
+        by Forge's FLUX.2 VAE: frames [3, 1, H, W] in [0, 1]."""
+        from . import steppe
+
+        translator = self.steppe.model
+        memory_management.load_models_gpu([self.steppe], memory_required=steppe.translate_memory(
+            video.shape, translator.dtype, translator.config.width, translator.config.mlp_hidden))
+        latents = steppe.translate(translator, video)
+        if not finite(latents):
+            raise H3Error("The Steppe translator produced NaN or Inf values: deselect the Steppe translator and the "
+                          "FLUX.2 VAE to decode with the MiniMax-H3-Image VAE.")
+        pixels = self.steppe_vae.decode(latents)  # [1, H, W, 3] in [0, 1], tiled if VRAM runs short
+        if not finite(pixels):
+            raise H3Error("The FLUX.2 VAE produced NaN or Inf values: the picture would come out black. Start Forge Neo "
+                          "with --fp32-vae.")
+        return pixels[0].float().movedim(-1, 0)[:, None]
+
     @torch.inference_mode()
     def decode_first_stage(self, x: torch.Tensor):
         generation = self.generation
@@ -459,16 +490,20 @@ class MiniMaxH3Engine(ForgeDiffusionEngine):
         audio = audio / generation.audio_scale
 
         video_vae = self.forge_objects.vae
-        if generation.shapes.video[2] == 1:
-            # a still decodes at once: room for its activations too (aoleg's fork, 8d405a3)
-            memory_management.load_models_gpu([video_vae.patcher], memory_required=still_decode_memory(generation.shapes))
+        if self.steppe is not None and generation.shapes.video[2] == 1:
+            frames = self._steppe_decode(video)
         else:
-            memory_management.load_model_gpu(video_vae.patcher)
-        pixels = video_vae.first_stage_model.decode(video.to(video_vae.device, video_vae.vae_dtype))  # [1, 3, T, H, W] in [0, 1]
-        if not finite(pixels):
-            advice = " Start Forge Neo with --fp32-vae." if video_vae.vae_dtype != torch.float32 else ""
-            raise H3Error(f"The H3 video VAE produced NaN or Inf values: the video would come out black.{advice}")
-        frames = pixels[0].float()
+            if generation.shapes.video[2] == 1:
+                # a still decodes at once: room for its activations too (aoleg's fork, 8d405a3)
+                memory_management.load_models_gpu([video_vae.patcher],
+                                                  memory_required=still_decode_memory(generation.shapes))
+            else:
+                memory_management.load_model_gpu(video_vae.patcher)
+            pixels = video_vae.first_stage_model.decode(video.to(video_vae.device, video_vae.vae_dtype))  # [1, 3, T, H, W] in [0, 1]
+            if not finite(pixels):
+                advice = " Start Forge Neo with --fp32-vae." if video_vae.vae_dtype != torch.float32 else ""
+                raise H3Error(f"The H3 video VAE produced NaN or Inf values: the video would come out black.{advice}")
+            frames = pixels[0].float()
         if generation.shapes.video[2] == 1 and self.output_scale < 1:
             # on the VAE's device: a 16 MP still is two small matrix products there
             frames = area_resize(frames, self.output_scale)

@@ -7,7 +7,7 @@
 <div align="center">
 
 [![Forge Neo](https://img.shields.io/badge/Forge-Neo-blue)](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo)
-[![Version](https://img.shields.io/badge/Version-0.10.0-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
+[![Version](https://img.shields.io/badge/Version-0.11.0-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
 ![Status](https://img.shields.io/badge/Status-Work_in_progress-orange)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-green)](LICENSE)
 
@@ -45,6 +45,12 @@ Generate **videos with sound** with **[MiniMax H3](https://github.com/MiniMax-AI
 ---
 
 ## 🆕 What's New
+
+### v0.11.0 - Cleaner Still Images
+
+- **Cleaner MiniMax-H3-Image stills (experimental):** select TensorForger's **Steppe** translator and a **FLUX.2 VAE** next to the MiniMax-H3-Image VAE, and the picture is decoded by the FLUX.2 VAE instead of H3-Image's own decoder: the fine grain at 100% zoom goes away and the texture stays. It costs about 10-25 seconds more per 4 MP picture on an 8 GB card, and helps most when you crop, print or upscale. Comparison crops in the [wiki](https://github.com/eduardoabreu81/minimax-h3-forge-neo/wiki/Image-Decoders)
+- **Ostris H3 Image VAE** works as a plain swap for the MiniMax-H3-Image VAE: less grain at no extra cost, slightly softer texture
+- **Checked on an 8 GB RTX 2070** with 32 GB of RAM: MiniMax-H3-Image W4A8 with the Qwen 3.5 2B and its key at 2688x1536, with each of the three decoders
 
 ### v0.10.0 - Smaller Text Encoders
 
@@ -209,6 +215,7 @@ Every prompt, the exact settings and the generation times - plus more clips, Fas
 - The extension recognizes it from the files and sets **Output** to **Still image** by itself. Euler at 8 steps on the **H3-Image 8-step** schedule is a good alternative, a little closer to long prompts in our tests; Euler on Simple leaves grain
 - **Bigger is better:** 2048x2048 is the smallest size it is made for, and MiniMax gets its best results around 4096x4096. Forge's Width and Height sliders usually stop at 2048: [Resolution Plus](https://github.com/eduardoabreu81/sd-resolution-plus-neo) raises them to 8192 and adds presets by megapixels
 - **Editing** in img2img: the input image is `<Picture 1>`, the ImageStitch gallery the next ones, up to 16 in all. Name them in the prompt: "put the hat from `<Picture 2>` on the man in `<Picture 1>`"
+- **Cleaner decoding (experimental):** the Steppe translator and a FLUX.2 VAE, selected next to its VAE, decode the picture through the FLUX.2 VAE - no grain at 100% zoom, the texture kept, about 10% slower. The Ostris H3 Image VAE is a simpler swap with less grain and a softer texture. See [Image Decoders](https://github.com/eduardoabreu81/minimax-h3-forge-neo/wiki/Image-Decoders)
 - It follows **long, detailed English descriptions** of the whole picture best. MiniMax's prompt expander is not included: write the detailed prompt yourself, or let another LLM expand it
 
 ### 🖼️ P-H3-Image (Experimental)
@@ -345,6 +352,14 @@ Every prompt, the exact settings and the generation times - plus more clips, Fas
 
 MiniMax-H3-Image has its own license, different from H3's: a company with more than 1 million USD a year in revenue, or anyone offering it as an online service, needs MiniMax's written permission. Read the [license](https://huggingface.co/MiniMaxAI/MiniMax-H3-Image/blob/main/LICENSE) before using it.
 
+**Cleaner decoding for MiniMax-H3-Image (optional, experimental)** - select the translator **and** a FLUX.2 VAE **next to** the MiniMax-H3-Image VAE (keep it selected: edits still use it), all in `models/VAE`. Or swap the MiniMax-H3-Image VAE for Ostris's:
+
+| Part | File | Size |
+| :--- | :--- | :--- |
+| Steppe translator (TensorForger) | [steppe_h3_to_flux_2_200M_1step](https://huggingface.co/TensorForger/Steppe-H3-to-Flux.2/blob/main/steppe_h3_to_flux_2_200M_1step.safetensors) | 0.4 GB |
+| FLUX.2 VAE, small decoder (Black Forest Labs) | [full_encoder_small_decoder](https://huggingface.co/black-forest-labs/FLUX.2-small-decoder/blob/main/full_encoder_small_decoder.safetensors), or Comfy-Org's `flux2-vae` | 0.25 GB |
+| Or, alone: Ostris H3 Image VAE | [ostris_h3_image_vae_fp16](https://huggingface.co/ostris/ostris_h3_image_vae/blob/main/ostris_h3_image_vae_fp16.safetensors), in place of `minimax_h3_image_vae_fp16` | 1.2 GB |
+
 Instead of its checkpoint, H3's own `minimax_h3_fl2va` checkpoint with PrunaAI's [p-h3-image_lora_bf16](https://huggingface.co/PrunaAI/P-H3-Image-Comfy/blob/main/loras/p-h3-image_lora_bf16.safetensors) at weight 1 should work too. P-H3-Image has its own license terms - read its model card before using it.
 
 **Smaller text encoder (experimental)** - a Qwen 3.5 and **the key made for it**, both in `models/text_encoder`, selected together in place of H3's text encoder (the 4B and Qwen 3.8 27B are in the [wiki](https://github.com/eduardoabreu81/minimax-h3-forge-neo/wiki/Smaller-Text-Encoders)):
@@ -461,6 +476,7 @@ With the default range, a person or object turning on itself may "morph" instead
 - **[alibaba-pai](https://huggingface.co/alibaba-pai)** - the Fun ControlNet-Union and the Acc 8-Step LoRAs
 - **[akatz-ai](https://huggingface.co/akatz-ai/MiniMax-H3-Character-Swap-LoRA)** - the Character Swap LoRA
 - **[alisson-anjos](https://github.com/alisson-anjos/ComfyUI-H3-Text-Encoders)** - the Plato's Key text encoders for H3 (keys at [Alissonerdx/TE-PK-Minimax-H3](https://huggingface.co/Alissonerdx/TE-PK-Minimax-H3)), after [Plato's Key](https://hazyresearch.stanford.edu/blog/2026-11-25-platos-key) by Hazy Research; Comfy-Org for the Qwen 3.5 files
+- **[TensorForger](https://github.com/TensorForger/ComfyUI-Steppe)** - the Steppe H3 to FLUX.2 latent translator (code under the MIT license, ported into the extension); **[Black Forest Labs](https://huggingface.co/black-forest-labs/FLUX.2-small-decoder)** - the FLUX.2 VAE and its small decoder; **[ostris](https://huggingface.co/ostris/ostris_h3_image_vae)** - the Ostris H3 Image VAE
 - **[Krea 2](https://huggingface.co/Comfy-Org/Krea-2)** - the reference pictures in the examples were made with Krea 2 Turbo in Forge Neo
 - **Example sources** - walk and dunk videos from [Pexels](https://www.pexels.com); dance cover by [Innah Bee](https://www.youtube.com/shorts/KEh0kEMlVPc); Hatsune Miku © Crypton Future Media, INC. ([piapro.net](https://piapro.net)), used without commercial purpose
 

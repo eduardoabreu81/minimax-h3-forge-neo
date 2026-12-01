@@ -27,6 +27,7 @@ from . import (
     ph3,
     platos_key,
     release,
+    steppe,
     taeh3,
     vae,
 )
@@ -48,6 +49,11 @@ MISSING_PK = ("A Plato's Key text encoder needs both files: the Qwen 3.5 text en
               "Text Encoder")
 MISSING_TE = ("MiniMax H3 needs its Qwen3-VL 32B text encoder: select a qwen3vl_32b_minimax_h3 file under VAE / Text "
               "Encoder")
+
+MISSING_STEPPE = ("Decoding through the FLUX.2 VAE needs both files, the Steppe translator and the FLUX.2 VAE, next to "
+                  "the MiniMax-H3-Image VAE under VAE / Text Encoder")
+STEPPE_PREFIX = "steppe."
+FLUX2_PREFIX = "flux2."
 
 _applied = False
 _sampling_h3 = False
@@ -125,7 +131,12 @@ def _hook_replace_state_dict() -> None:
             return original(sd, asd, *rest)
         # the image models' text encoder and VAEs first: their VAEs also have every key H3's video VAE is recognized by
         te = f"{guess.text_encoder_key_prefix[0]}{TE_PREFIX}"
-        if ph3.is_text_encoder(asd):
+        if steppe.is_translator(asd):
+            # the Steppe H3 -> FLUX.2 decoder (experimental): both files ride along with the image VAE
+            _replace(sd, f"{guess.vae_key_prefix[0]}{STEPPE_PREFIX}", asd)
+        elif steppe.is_flux2_vae(asd):
+            _replace(sd, f"{guess.vae_key_prefix[0]}{FLUX2_PREFIX}", asd)
+        elif ph3.is_text_encoder(asd):
             _replace(sd, te, ph3.convert_text_encoder(asd))
         elif platos_key.is_donor(asd):
             # a Qwen 3.5 with a Plato's Key (experimental): the two files share the text encoder's prefix
@@ -168,9 +179,52 @@ def _load_image_vae(state_dict: dict, name: str, vae_class, pair_class):
     return pair
 
 
+def _take(state_dict: dict, prefix: str) -> dict:
+    return {k[len(prefix):]: state_dict.pop(k) for k in [k for k in state_dict if k.startswith(prefix)]}
+
+
+def _translator_dtype() -> torch.dtype:
+    # the translator was trained in bf16; a card without native bf16 (Turing and older) runs it in fp32, which costs a
+    # few seconds per picture instead of an emulated bf16 pass
+    device = memory_management.vae_device()
+    if device.type == "cuda" and torch.cuda.get_device_capability(device)[0] >= 8:
+        return torch.bfloat16
+    return torch.float32
+
+
+def _load_flux2_vae(state_dict: dict):
+    """Forge Neo's own FLUX.2 VAE, built as its loader builds it (backend/loader.py, AutoencoderKLFlux2)."""
+    from backend.nn.vae import AutoencoderKLFlux2
+
+    state_dict = steppe.flux2_vae_keys(state_dict)
+    config = AutoencoderKLFlux2.load_config(os.path.join(loader.HF, "black-forest-labs", "FLUX.2-klein-9B", "vae"))
+    if int(state_dict["decoder.conv_in.weight"].shape[0]) == 384:  # the FLUX.2 small decoder
+        config["dch"] = 96
+    with no_init_weights():
+        with using_forge_operations(device=memory_management.cpu, dtype=memory_management.vae_dtype(), extra_dtype="vae"):
+            flux2 = AutoencoderKLFlux2.from_config(config)
+    load_state_dict(flux2, state_dict, ignore_start="loss.", log_name="FLUX.2 VAE")
+    return flux2
+
+
+def _load_steppe_decoder(state_dict: dict):
+    """The Steppe translator and FLUX.2 VAE selected next to the MiniMax-H3-Image VAE (experimental), or None."""
+    translator_sd, flux2_sd = _take(state_dict, STEPPE_PREFIX), _take(state_dict, FLUX2_PREFIX)
+    if not translator_sd and not flux2_sd:
+        return None
+    if not translator_sd or not flux2_sd or not h3_image.is_vae(state_dict, "video."):
+        raise_pending_error()
+        raise ValueError(MISSING_STEPPE)
+    return steppe.load_translator(translator_sd, _translator_dtype()), _load_flux2_vae(flux2_sd)
+
+
 def _load_vae(state_dict: dict) -> vae.AutoencoderMiniMaxH3:
+    decoder = _load_steppe_decoder(state_dict) if isinstance(state_dict, dict) else None
     if isinstance(state_dict, dict) and h3_image.is_vae(state_dict, "video."):
-        return _load_image_vae(state_dict, "MiniMax-H3-Image", h3_image.H3ImageVAE, h3_image.AutoencoderH3Image)
+        pair = _load_image_vae(state_dict, "MiniMax-H3-Image", h3_image.H3ImageVAE, h3_image.AutoencoderH3Image)
+        # a plain tuple, not submodules: the image VAE's patcher keeps its own size
+        pair.steppe_decoder = decoder
+        return pair
     if isinstance(state_dict, dict) and ph3.is_vae(state_dict, "video."):
         return _load_image_vae(state_dict, "P-H3-Image", ph3.PH3ImageVAE, ph3.AutoencoderPH3Image)
     if not isinstance(state_dict, dict) or not any(k.startswith("video.") for k in state_dict) \
