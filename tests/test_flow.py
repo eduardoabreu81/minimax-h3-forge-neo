@@ -215,6 +215,14 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(out.shape, p.modified_noise.shape)
         self.assertTrue(torch.isfinite(out).all())
 
+    def test_a_refiner_left_on_by_another_preset_is_dropped(self):
+        # Forge reads p.refiner_checkpoint only after the scripts' before_process (#14)
+        p = Txt2Img()
+        p.refiner_checkpoint, p.refiner_switch_at = "wan2.2_low_noise.safetensors", 0.875
+        integration.before_process(p, "Video", True)
+        self.assertIsNone(p.refiner_checkpoint)
+        self.assertIsNone(p.refiner_switch_at)
+
     def test_set_shift_takes_the_size_newer_forge_passes(self):
         # Forge Neo after d70373e calls set_shift(shift=..., width=..., height=...)
         self.engine.set_shift(shift=10.0, width=WIDTH, height=HEIGHT)
