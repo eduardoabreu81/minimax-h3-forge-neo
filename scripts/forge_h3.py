@@ -42,7 +42,7 @@ class Script(scripts.Script):
 
     def ui(self, is_img2img):
         self.panel = ui.Panel(is_img2img)
-        self.infotext_fields = [(self.panel.audio_shift, "H3 Audio shift")]
+        self.infotext_fields = [(self.panel.audio_shift, "H3 Audio shift")] + self.panel.infotext_fields
         return self.panel.inputs
 
     def before_process(self, p, output="Video", include_audio=True, audio_shift=3.0, *media):
@@ -50,7 +50,8 @@ class Script(scripts.Script):
         integration.script_before_process(p, output, include_audio, audio_shift, *media)
 
     def process(self, p, *args):
-        integration.process(p)
+        # the panel's Blank reference; an API call that sends fewer arguments gets the defaults
+        integration.process(p, *args[integration.PANEL_BLANK])
 
     def process_before_every_sampling(self, p, *args, **kwargs):
         integration.before_sampling(p, kwargs["noise"])

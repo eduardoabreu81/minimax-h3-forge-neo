@@ -73,6 +73,29 @@ class GradioSmoke(unittest.TestCase):
             self.assertEqual(sorted({label for label in labels if labels.count(label) > 1}), [])
             self.assertEqual(panel.preprocessor2.value, ui.CONTROL2_OFF)
 
+    def test_the_blank_reference_follows_the_media_inputs_and_pastes_from_the_infotext(self):
+        import gradio as gr
+
+        from forge_h3 import integration, ui
+        ui.reset()
+        self.addCleanup(ui.reset)
+        for is_img2img in (False, True):
+            with gr.Blocks():
+                panel = ui.Panel(is_img2img)
+            # where the script hands them to integration.process, after what panel_media takes
+            self.assertEqual(panel.inputs[integration.PANEL_BLANK], [panel.blank, panel.blank_from, panel.blank_to])
+            self.assertEqual(integration.PANEL_BLANK.start, 3 + 22)
+            self.assertEqual((panel.blank.value, panel.blank_from.value, panel.blank_to.value), (False, 33, 100))
+            self.assertFalse(panel.blank_accordion.visible)
+            (box, ticked), (start, start_value), (end, end_value) = panel.infotext_fields
+            self.assertEqual((box, start, end), (panel.blank, panel.blank_from, panel.blank_to))
+            pasted = {"H3 Blank reference": "0-50%"}
+            self.assertEqual((ticked(pasted), start_value(pasted), end_value(pasted)), (True, 0.0, 50.0))
+            off = {"H3 Blank reference": "off"}
+            self.assertEqual((ticked(off), start_value(off), end_value(off)), (False, None, None))
+            # an infotext without the entry leaves the panel as it is (None: Forge skips the field)
+            self.assertEqual((ticked({}), start_value({}), end_value({})), (None, None, None))
+
     def test_real_blocks_build_and_model_switching(self):
         import gradio as gr
 

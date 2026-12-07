@@ -554,10 +554,11 @@ class H3ImageFlowTests(unittest.TestCase):
         engine.mode, engine.references, engine.reference_audios, engine.reference_videos = "fl2va", [], [], []
         return engine
 
-    def run_still(self, p):
+    def run_still(self, p, *blank):
+        """blank: the panel's Blank reference box, from and to (integration.PANEL_BLANK)."""
         integration.before_process(p, "Still image", True)
         p.sd_model = self.engine
-        integration.process(p)
+        integration.process(p, *blank)
         self.engine.set_shift(p.distilled_cfg_scale)
         cond = self.engine.get_learned_conditioning([p.prompt])
         integration.before_sampling(p, torch.zeros(1, 4, 8, 12))
@@ -660,6 +661,78 @@ class H3ImageFlowTests(unittest.TestCase):
         # the references join the reserved sequence: 2x2 and 2x4 patch rows
         from forge_h3.native.engine import STILL_TEXT_TOKENS, still_sampling_tokens
         self.assertEqual(still_sampling_tokens(self.engine.generation), 6 + 4 + 8 + STILL_TEXT_TOKENS)
+
+    def small_pictures(self, stack):
+        # every copy of h3_image the engine and integration.py may hold, at toy reference sizes
+        copies = {id(m): m for m in (sys.modules["forge_h3.native.engine"].h3_image, sys.modules["forge_h3.native"].h3_image,
+                                     importlib.import_module("forge_h3.native.h3_image"))}
+        for module in copies.values():
+            stack.enter_context(patch.object(module, "REF_SHORT_EDGE", 64))
+            stack.enter_context(patch.object(module, "REF_VAE_MAX_SHORT_EDGE", 128))
+
+    def test_a_blank_reference_is_a_black_picture_for_its_window(self):
+        # aoleg's fork (0.17.0 to 0.18.3): a black <Picture 1> in text to image, from 33% of the denoising by default
+        from test_flow import Txt2Img
+        text = self.engine.text_processing_engine_h3
+        dit = self.engine.forge_objects.unet.model.diffusion_model
+        with contextlib.ExitStack() as stack:
+            self.small_pictures(stack)
+            p = Txt2Img()
+            p.steps, p.sampler_name, p.cfg_scale, p.scheduler = 6, "H3-Image LCM", 1.0, "Simple"
+            cond = self.run_still(p, True, 33, 100)
+            # one black picture: the text encoder sees it and the DiT gets its latent as a reference; not an edit
+            self.assertEqual(len(text.images), 1)
+            self.assertEqual(float(text.images[0].max()), 0.0)
+            self.assertEqual(len(self.engine.generation.refs), 1)
+            self.assertEqual(p.h3_request.mode, "fl2va")
+            self.assertEqual(p.extra_generation_params["H3 Blank reference"], "33-100%")
+            self.assertNotIn("H3 References", p.extra_generation_params)
+            p.clear_prompt_cache.assert_called()
+            # part of the denoising: both prompts in one conditioning, and the window as the grid's noise levels
+            self.assertTrue(text.plain_too)
+            self.assertEqual(cond[0].shape[0], 11)
+            sigma_from, sigma_to = self.engine.generation.blank
+            self.assertEqual(sigma_to, 0.0)
+            self.assertTrue(self.grid[2] < sigma_from < self.grid[1])
+            # either side of the window: the plain prompt alone, then the picture and its reference rows
+            schedule = torch.tensor(self.grid)
+            dit._layouts.clear()
+            for step in (0, 3):
+                out = dit(p.modified_noise, torch.tensor([self.grid[step] * 1000]), cond[0].unsqueeze(0),
+                          {"sampling_sigmas": schedule})
+                self.assertTrue(torch.isfinite(out).all())
+            kinds = sorted(tuple(segment[0] for segment in layout.segments) for layout in dit._layouts.values())
+            self.assertEqual(len(kinds), 2)
+            self.assertNotEqual(kinds[0], kinds[1])
+            # the whole denoising: an edit of the black picture at every step, one prompt and no window
+            p = Txt2Img()
+            cond = self.run_still(p, True, 0, 100)
+            self.assertFalse(text.plain_too)
+            self.assertEqual(cond[0].shape[0], 7)
+            self.assertIsNone(self.engine.generation.blank)
+            self.assertEqual(len(self.engine.generation.refs), 1)
+            self.assertEqual(p.extra_generation_params["H3 Blank reference"], "0-100%")
+        # off: no picture, and the infotext says so for the paste
+        p = Txt2Img()
+        self.run_still(p, False, 33, 100)
+        self.assertEqual((text.images, self.engine.generation.refs), ([], []))
+        self.assertIsNone(self.engine.blank_window)
+        self.assertEqual(p.extra_generation_params["H3 Blank reference"], "off")
+        # an API call without the panel's arguments: off as well
+        p = Txt2Img()
+        self.run_still(p)
+        self.assertEqual(self.engine.generation.refs, [])
+
+    def test_an_edit_keeps_its_own_pictures_with_the_blank_reference_on(self):
+        from test_flow import Img2Img
+        with contextlib.ExitStack() as stack:
+            self.small_pictures(stack)
+            p = Img2Img()
+            self.run_still(p, True, 33, 100)
+        self.assertEqual((p.h3_request.mode, p.h3_request.references), ("ref2va", 1))
+        self.assertIsNone(self.engine.generation.blank)
+        self.assertFalse(self.engine.text_processing_engine_h3.plain_too)
+        self.assertNotIn("H3 Blank reference", p.extra_generation_params)
 
     def test_up_to_16_pictures(self):
         from test_flow import Img2Img
@@ -898,14 +971,17 @@ class PanelTests(unittest.TestCase):
                 native = (1, 1, "Euler", "Simple", 1)
                 enter = fn("H3I", "Video", [H3_TE + ".safetensors", image_vae.name], {"active": False}, *native, "h3i")
                 self.assertIn("MiniMax-H3-Image", enter[6])
-                self.assertEqual((enter[-1]["value"], enter[-1]["interactive"]), ("Still image", False))
+                # the last two outputs: Output, then the Blank reference accordion (MiniMax-H3-Image only)
+                self.assertEqual((enter[-2]["value"], enter[-2]["interactive"]), ("Still image", False))
+                self.assertTrue(enter[-1]["visible"])
                 self.assertEqual([enter[i]["value"] for i in (11, 12, 13)], ["H3-Image LCM", "Simple", 1.0])
                 self.assertIn("MiniMax-H3-Image makes still images", enter[5])
                 self.assertFalse(enter[1]["visible"] or enter[2]["visible"] or enter[4]["visible"])
-                # back to H3 with its files: the h3 preset's settings and Output free again
+                # back to H3 with its files: the h3 preset's settings and Output free again, no Blank reference
                 back = fn("H3", "Still image", [p.name for p in h3_files], enter[7], *native, "h3i")
                 self.assertEqual([back[i]["value"] for i in (11, 12, 13)], ["Res Multistep", "Simple", 1.0])
-                self.assertEqual(back[-1], {"__type__": "update", "interactive": True})
+                self.assertEqual(back[-2], {"__type__": "update", "interactive": True})
+                self.assertFalse(back[-1]["visible"])
 
 
 if __name__ == "__main__":

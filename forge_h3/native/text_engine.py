@@ -66,7 +66,11 @@ class MiniMaxH3TextEngine:
     def tokenize(self, texts: str | list[str]) -> EMBEDDINGS | list[EMBEDDINGS]:
         return self.tokenizer.tokenizer(texts, add_special_tokens=False)["input_ids"]
 
-    def __call__(self, texts: list[str], images: list = (), audios: int = 0, videos: list = ()) -> list:
+    def __call__(self, texts: list[str], images: list = (), audios: int = 0, videos: list = (),
+                 plain_too: bool = False) -> list:
+        """plain_too (with images, a blank reference for part of the denoising): each prompt is also encoded without
+        the pictures, and the plain states follow the with-picture ones in the same tensor (blank_reference.blank_split
+        separates them in the DiT)."""
         if any(emphasis.uses_emphasis(text) for text in texts):
             dynamic_args.last_extra_generation_params["Emphasis"] = "None"
 
@@ -75,8 +79,12 @@ class MiniMaxH3TextEngine:
         self.vision_spans = []
         for line in texts:
             if line not in cache:
-                cache[line] = self.text_encoder.encode_token_weights(self.tokens(line, images, audios, videos))[0]
+                z = self.text_encoder.encode_token_weights(self.tokens(line, images, audios, videos))[0]
                 self.vision_spans = vision_spans(self.text_encoder.image_spans)
+                if plain_too and images:
+                    plain = self.text_encoder.encode_token_weights(self.tokens(line, (), audios, videos))[0]
+                    z = torch.cat([z, plain.to(device=z.device, dtype=z.dtype)], dim=-2)
+                cache[line] = z
             zs.extend(cache[line])  # (L, D) per prompt; the prompt parser stacks the batch
         return zs
 
@@ -147,7 +155,10 @@ class PlatosKeyTextEngine(MiniMaxH3TextEngine):
         self.donor_tokenizer = donor_tokenizer
         self.edit = edit
 
-    def __call__(self, texts: list[str], images: list = (), audios: int = 0, videos: list = ()) -> list:
+    def __call__(self, texts: list[str], images: list = (), audios: int = 0, videos: list = (),
+                 plain_too: bool = False) -> list:
+        """plain_too: as MiniMaxH3TextEngine's. The pictures never enter this prompt, so the plain one is the same
+        states again (no picture prefix for blank_reference.blank_split)."""
         if any(emphasis.uses_emphasis(text) for text in texts):
             dynamic_args.last_extra_generation_params["Emphasis"] = "None"
 
@@ -159,9 +170,10 @@ class PlatosKeyTextEngine(MiniMaxH3TextEngine):
                 tokens, segment = self.donor_tokens(edit_prompt(line) if self.edit and images else line)
                 self.encoder.segment = segment
                 try:
-                    cache[line] = self.text_encoder.encode_token_weights(tokens)[0]
+                    z = self.text_encoder.encode_token_weights(tokens)[0]
                 finally:
                     self.encoder.segment = None
+                cache[line] = torch.cat([z, z], dim=-2) if plain_too and images else z
             zs.extend(cache[line])
         return zs
 

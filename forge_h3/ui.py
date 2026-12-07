@@ -5,6 +5,7 @@ import logging
 
 import gradio as gr
 
+from . import blank_reference
 from .contracts import (
     AUDIO_SHIFT,
     DEFAULT_FRAMES,
@@ -107,6 +108,21 @@ class Panel:
                 gr.Markdown("With an FL2VA checkpoint, one image in the **ImageStitch Integrated** gallery is the **last "
                             "frame** (img2img gives the first). With a **Ref2VA** checkpoint the gallery holds up to 9 "
                             "reference pictures, `<Picture 1>`, `<Picture 2>`... in order.")
+            # MiniMax-H3-Image only: a black <Picture 1> for part of the denoising (blank_reference.py, aoleg's fork)
+            with gr.Accordion("Blank reference (experimental)", open=False, visible=False,
+                              elem_id=f"{self.tab}_h3_blank_reference") as self.blank_accordion:
+                gr.Markdown("Gives MiniMax-H3-Image a black picture as if for an edit, without editing anything: denser "
+                            "colour and less pixel-level grit at 16 MP. **From** and **to** are percentages of the "
+                            "denoising: each sixth is one of the model's six steps, so 33 starts at the third and keeps "
+                            "the composition of the plain prompt; 0 changes the composition as another seed would. Not "
+                            "used in an edit, which has its own pictures.")
+                self.blank = gr.Checkbox(value=False, label="Blank reference", elem_id=f"{self.tab}_h3_blank")
+                with gr.Row():
+                    self.blank_from = gr.Slider(minimum=0, maximum=100, step=1, value=blank_reference.DEFAULT_START,
+                                                label="Blank reference from (% of denoising)",
+                                                elem_id=f"{self.tab}_h3_blank_from")
+                    self.blank_to = gr.Slider(minimum=0, maximum=100, step=1, value=blank_reference.DEFAULT_END,
+                                              label="Blank reference to (% of denoising)", elem_id=f"{self.tab}_h3_blank_to")
             # Ref2VA only: the H3 panel's own video and audio inputs, as ImageStitch Integrated takes pictures only
             with gr.Accordion("Reference video and audio", open=False, visible=False,
                               elem_id=f"{self.tab}_h3_reference_media") as self.reference_media:
@@ -196,12 +212,30 @@ class Panel:
 
     @property
     def inputs(self):
-        # the order integration.panel_media unpacks
+        # the order integration.panel_media unpacks, then the Blank reference (integration.PANEL_BLANK)
         return [self.output, self.audio, self.audio_shift, self.ref_media, self.keep_soundtrack, self.guide_video,
                 self.guide_soundtrack, self.guide_audio, self.guide_frame, self.control_model, self.control_video,
                 self.preprocessor, self.control_mask, self.control_source, self.control_strength, self.control_start,
                 self.control_end, self.control2_video, self.preprocessor2, self.control2_strength, self.control2_start,
-                self.control2_end, self.soundtrack, self.upscaler, self.upscale_by]
+                self.control2_end, self.soundtrack, self.upscaler, self.upscale_by,
+                self.blank, self.blank_from, self.blank_to]
+
+    @property
+    def infotext_fields(self):
+        """"H3 Blank reference: 33-100%" ticks the box and sets the sliders, "off" unticks it, and an infotext without
+        the entry (older pictures, other models) leaves them as they are: None makes Forge skip the field (aoleg's
+        fork, 0.18.3)."""
+        def state(d):
+            return blank_reference.pasted(d.get(blank_reference.INFOTEXT))
+
+        def enabled(d):
+            pasted = state(d)
+            return None if pasted is None else pasted[0]
+
+        def bound(d, index):
+            pasted = state(d)
+            return None if pasted is None or pasted[1] is None else (pasted[1].start, pasted[1].end)[index]
+        return [(self.blank, enabled), (self.blank_from, lambda d: bound(d, 0)), (self.blank_to, lambda d: bound(d, 1))]
 
     @property
     def needed(self):
@@ -233,7 +267,7 @@ class Panel:
         inputs = [checkpoint, self.output, modules, self.saved] + native + preset_input
         outputs = ([self.accordion, self.audio, self.audio_shift, self.soundtrack, duration, self.status, self.summary,
                     self.saved, self.reference_media] + native + preset_input
-                   + [component for pair in hidden for component in pair] + [self.output])
+                   + [component for pair in hidden for component in pair] + [self.output, self.blank_accordion])
 
         def update(value, output, module_values, saved, *values):
             preset_value = values[-1] if preset is not None else None
@@ -326,7 +360,7 @@ class Panel:
                               visible=active and output == "Video"), status, summary, saved,
                     gr.update(visible=active and ref2va)] + updates + (
                                   [gr.update()] if preset is not None else []) + hidden_updates(len(hidden), active, leaving) + [
-                                  output_update]
+                                  output_update, gr.update(visible=active and current == H3_IMAGE)]
 
         for event in (checkpoint.change, self.output.change, modules.change):
             event(update, inputs=inputs, outputs=outputs, queue=False, show_progress=False)

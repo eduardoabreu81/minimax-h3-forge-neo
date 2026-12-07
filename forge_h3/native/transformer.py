@@ -15,6 +15,8 @@ checkpoint's own sigma grid (pdd_sigmas).
 import torch
 import torch.nn as nn
 
+from ..blank_reference import active as blank_active
+from ..blank_reference import blank_split
 from ..contracts import raise_pending_error
 from . import fun_control, half, kernels, lora
 from .dit import (
@@ -187,24 +189,34 @@ class MiniMaxH3Model(nn.Module):
             raise RuntimeError("[MiniMax H3] the H3 settings were not applied to this generation; "
                                "check the console for an earlier MiniMax H3 message")
         shapes = generation.shapes
+        refs, spans = generation.refs, generation.vision_spans
+        if generation.blank is not None:
+            # a blank reference for part of the denoising: the conditioning carries the prompt with the black picture,
+            # then the plain one; this step's sigma picks one, with or without the reference rows (blank_reference.py)
+            with_len, _ = blank_split(context.shape[1], spans[-1][1] if spans else 0)
+            if blank_active(float(timestep.flatten()[0]) / 1000.0, *generation.blank):
+                context = context[:, :with_len]
+            else:
+                context = context[:, with_len:]
+                refs, spans = [], []
         text_len = context.shape[1]
         # as ComfyUI's model_base.MiniMaxH3.extra_conds: the keyframe and reference latents ride as condition rows,
         # never denoised, keyframes first
         payload = {"audio_scale": generation.audio_scale, "seed": generation.seed,
-                   "layout": self._layout(text_len, shapes, generation.keyframes, generation.refs)}
+                   "layout": self._layout(text_len, shapes, generation.keyframes, refs)}
         if generation.keyframes:
             payload["keyframes"] = generation.keyframes
             payload["cond_video_latents"] = [kf["latent"] for kf in generation.keyframes if "latent" in kf]
             payload["cond_audio_latents"] = [kf["audio_latent"] for kf in generation.keyframes if "audio_latent" in kf]
-        if generation.refs:
-            payload["refs"] = generation.refs
+        if refs:
+            payload["refs"] = refs
             payload["cond_video_latents"] = (payload.get("cond_video_latents", [])
-                                             + [r["latent"] for r in generation.refs if "latent" in r])
+                                             + [r["latent"] for r in refs if "latent" in r])
             payload["cond_audio_latents"] = (payload.get("cond_audio_latents", [])
-                                             + [r["audio_latent"] for r in generation.refs if r.get("audio_latent") is not None])
+                                             + [r["audio_latent"] for r in refs if r.get("audio_latent") is not None])
         if generation.controls:
             payload["controls"] = generation.controls
-        tags = text_token_tags(text_len, generation.vision_spans)
+        tags = text_token_tags(text_len, spans)
         if tags is not None:
             payload["text_token_tags"] = tags
         options = {**transformer_options, "sample_sigmas": transformer_options.get("sampling_sigmas")}

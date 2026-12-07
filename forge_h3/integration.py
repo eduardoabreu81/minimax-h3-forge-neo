@@ -8,7 +8,7 @@ import json
 from fractions import Fraction
 from pathlib import Path
 
-from . import keyframes, references
+from . import blank_reference, keyframes, references
 from . import upscale as upscale_module
 from .contracts import (
     AUDIO_SHIFT,
@@ -30,6 +30,9 @@ from .models import image_grid, inspect_model, resolve_components
 
 # StableDiffusionProcessing.distilled_cfg_scale when a request does not set it
 API_DEFAULT_DISTILLED_CFG = 3.5
+# where the panel's Blank reference box and its from / to sliders sit in the script's arguments (ui.Panel.inputs),
+# after Output, audio, Audio shift and the 22 media inputs panel_media takes
+PANEL_BLANK = slice(25, 28)
 # img2img Resize mode "Just resize (latent upscale)": it would interpolate the placeholder latent
 LATENT_UPSCALE = 3
 
@@ -422,7 +425,25 @@ def _before_process(p, output, include_audio, audio_shift, ref_audios=(), ref_vi
     print(f"[MiniMax H3] {request.output.lower()}: {length}{request.width}x{request.height}, {audio}{conditioning}")
 
 
-def process(p):
+def blank_window(request, enabled, start, end):
+    """The panel's Blank reference as a blank_reference.Window for this generation, or None: MiniMax-H3-Image text to
+    image only. An edit has its own pictures, and the other variants size or present a picture otherwise (P-H3-Image
+    takes an edit's pictures at the generated size, so a blank one would double every step's sequence)."""
+    window = blank_reference.window(enabled, start, end)
+    if window is None:
+        return None
+    if request.variant != H3_IMAGE:
+        print(f"[MiniMax H3] Blank reference is for MiniMax-H3-Image; it is off for {VARIANT_LABELS[request.variant]}")
+        return None
+    if request.mode == "ref2va":
+        print("[MiniMax H3] Blank reference is off for an edit: its pictures are the references")
+        return None
+    return window
+
+
+def process(p, blank=False, blank_from=blank_reference.DEFAULT_START, blank_to=blank_reference.DEFAULT_END):
+    """blank, blank_from, blank_to: the panel's Blank reference box and its from / to sliders (percent of the
+    denoising), PANEL_BLANK of the script's arguments; an API call without them gets the defaults (off)."""
     request = getattr(p, "h3_request", None)
     if request is None:
         return
@@ -435,14 +456,24 @@ def process(p):
     refs = getattr(p, "h3_references", [])
     audios = getattr(p, "h3_reference_audios", [])
     videos = getattr(p, "h3_reference_videos", [])
+    window = blank_window(request, blank, blank_from, blank_to)
     # Forge caches the conditioning by prompt, which knows nothing of the pictures, videos and audio labels before it
-    if (request.keyframes or refs or audios or videos or engine.condition_images()
+    if (request.keyframes or refs or audios or videos or window is not None or engine.condition_images()
             or getattr(engine, "reference_audios", None) or getattr(engine, "reference_videos", None)):
         p.clear_prompt_cache()
-    if request.mode == "ref2va":
+    if window is not None:
+        # a black <Picture 1>, sized as MiniMax-H3-Image's edit sizes any picture (blank_reference.py)
+        from .native import h3_image
+        engine.set_references([h3_image.reference_picture(blank_reference.blank_picture())])
+        p.extra_generation_params[blank_reference.INFOTEXT] = window.label()
+    elif request.mode == "ref2va":
         engine.set_references(refs, audios, videos)
     else:
         engine.set_keyframes(keyframes.to_tensor(last) if last is not None else None)
+    if window is None and request.variant == H3_IMAGE and request.mode != "ref2va":
+        # recorded off too, so pasting this picture's infotext unticks a box ticked by default (ui-config.json)
+        p.extra_generation_params[blank_reference.INFOTEXT] = blank_reference.OFF
+    engine.set_blank_window(window)
     guide = getattr(p, "h3_guide", None)
     engine.set_guide(guide)
     controls = getattr(p, "h3_controls", [])

@@ -86,10 +86,12 @@ class FakeTextEngine:
     def __init__(self):
         self.images, self.audios, self.videos, self.vision_spans = [], 0, [], []
 
-    def __call__(self, texts, images=(), audios=0, videos=()):
-        self.images, self.audios, self.videos = list(images), audios, list(videos)
+    def __call__(self, texts, images=(), audios=0, videos=(), plain_too=False):
+        self.images, self.audios, self.videos, self.plain_too = list(images), audios, list(videos), plain_too
         self.vision_spans = [(0, 3)] if images else []
-        return [torch.randn(7, 48) for _ in texts]
+        # with plain_too (a blank reference for part of the denoising) the 4 prompt tokens follow again without the
+        # 3-token picture prefix
+        return [torch.randn(11 if plain_too and images else 7, 48) for _ in texts]
 
 
 def forge_modules(root, files):

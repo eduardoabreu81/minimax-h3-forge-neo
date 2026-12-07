@@ -74,6 +74,10 @@ class Generation:
     refs: list = field(default_factory=list)
     # vision block token ranges of the prompt, which the DiT tags as video modality
     vision_spans: list = field(default_factory=list)
+    # a MiniMax-H3-Image blank reference for part of the denoising: (sigma_from, sigma_to); the conditioning then
+    # carries the prompt with the black picture and without it (blank_reference.py). None when the references, if any,
+    # apply to every step
+    blank: tuple[float, float] | None = None
     # H3's sparse attention for this request (native/sparse.py), when Sparse Attention Integrated is on
     sparse: object | None = None
     # the Fun ControlNet runs of this request (fun_control.ControlRun), when the H3 panel's Control has a model and a video

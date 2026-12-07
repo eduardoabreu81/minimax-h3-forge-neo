@@ -208,6 +208,8 @@ class MiniMaxH3Engine(ForgeDiffusionEngine):
         # (path, ModelPatcher), kept between generations
         self.controls = []
         self.control_model = None
+        # a MiniMax-H3-Image blank reference for part of the denoising (blank_reference.Window), set per generation
+        self.blank_window = None
 
     def _h3_predictor(self, estimated_config):
         """MiniMax-H3-Image samples on the sigma grid its output heads were distilled on (sampling.py), so Forge's own
@@ -239,6 +241,12 @@ class MiniMaxH3Engine(ForgeDiffusionEngine):
     def set_guide(self, guide) -> None:
         """Called by the script for every generation: a references.Guide, or None."""
         self.guide = guide
+
+    def set_blank_window(self, window) -> None:
+        """Called by the script for every generation, after set_references or set_keyframes: a blank_reference.Window
+        when the black picture of a blank reference applies to part of the denoising only, else None. The prompt is
+        then also encoded without the picture, and each step takes one of the two (aoleg's fork, 0.17.0)."""
+        self.blank_window = window if window is not None and not window.full else None
 
     def set_control(self, controls) -> None:
         """Called by the script for every generation: the control.ControlInput list (one or None works too)."""
@@ -325,9 +333,15 @@ class MiniMaxH3Engine(ForgeDiffusionEngine):
                          "ref_audio_t": sound[0].shape[-1] if sound else 0, "audio_latent": sound[0] if sound else None})
         refs += [{"kind": "audio", "ref_audio_t": latent.shape[-1], "audio_latent": latent}
                  for latent in self._encode_audios(self.reference_audios)]
+        blank = None
+        window = getattr(self, "blank_window", None)
+        if window is not None and refs:
+            from ..blank_reference import thresholds
+            # the slider percentages as the model's own noise levels (MiniMax-H3-Image's grid)
+            blank = thresholds(window, self.forge_objects.unet.model.predictor.percent_to_sigma)
         self.generation = Generation(shapes=shapes, seed=seed, audio_scale=self.video_shift / self.audio_shift,
                                      keyframes=keyframes, refs=refs,
-                                     vision_spans=list(self.text_processing_engine_h3.vision_spans))
+                                     vision_spans=list(self.text_processing_engine_h3.vision_spans), blank=blank)
         self.generation.controls = [self._control_run(control, shapes) for control in self.controls]
         self.forge_objects.unet.model.diffusion_model.generation = self.generation
         return (1, 1, shapes.video_size + math.prod(shapes.audio[1:]))
@@ -442,7 +456,11 @@ class MiniMaxH3Engine(ForgeDiffusionEngine):
         memory_management.load_models_gpu([self.forge_objects.clip.patcher],
                                           memory_required=prompt_memory(pictures, blocks))
         # the same pictures and audio labels for the prompt and the negative prompt: they come before either text
-        return self.text_processing_engine_h3(prompt, images=images, audios=len(self.reference_audios), videos=videos)
+        engine = self.text_processing_engine_h3
+        if getattr(self, "blank_window", None) is not None and images:
+            # a blank reference for part of the denoising: the prompt with the black picture, then without it
+            return engine(prompt, images=images, audios=len(self.reference_audios), videos=videos, plain_too=True)
+        return engine(prompt, images=images, audios=len(self.reference_audios), videos=videos)
 
     @torch.inference_mode()
     def get_prompt_lengths_on_ui(self, prompt: str) -> tuple[int, int]:
