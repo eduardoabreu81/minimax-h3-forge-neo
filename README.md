@@ -7,7 +7,7 @@
 <div align="center">
 
 [![Forge Neo](https://img.shields.io/badge/Forge-Neo-blue)](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo)
-[![Version](https://img.shields.io/badge/Version-0.12.0-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
+[![Version](https://img.shields.io/badge/Version-0.13.0-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
 ![Status](https://img.shields.io/badge/Status-Work_in_progress-orange)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-green)](LICENSE)
 
@@ -45,6 +45,14 @@ Generate **videos with sound** with **[MiniMax H3](https://github.com/MiniMax-AI
 ---
 
 ## 🆕 What's New
+
+### v0.13.0 - LCM Noise Settings and Snapback
+
+- **LCM noise settings** - **Settings → MiniMax H3 → [H3] LCM noise, first step** and **last step** (1.10 and 0.90 by default, 0.5 to 2.0) set how much fresh noise the H3-Image LCM sampler adds between steps: higher adds fine texture, lower smooths. The infotext records values other than the defaults, and pasting it sets them back
+- **The LCM noise now reaches its last value** - the scale used to stop short of it (0.94 instead of 0.90 at 6 steps), so pictures made with H3-Image LCM change slightly, even at the defaults
+- **Snapback** - with the stand-alone [Snapback](https://github.com/aoleg/sd-forge-neo-Snapback) extension installed, a Still image edited in img2img gets the parts the edit did not change put back from the original, pixel for pixel, so a chain of edits does not drift. It applies when the input image has the proportions of the output, with MiniMax-H3-Image and P-H3-Image
+- **Large stills keep more of the model on the GPU** - a still holds back less VRAM during sampling, sized from a measured run, so at 16 MP on a 32 GB card the whole model can stay loaded; edits with many reference pictures are sized better too
+- Ported from [aoleg's fork](https://github.com/aoleg/pruna-P-H3-Image-forge-neo), thanks to [@aoleg](https://github.com/aoleg). Checked on the CPU; not yet on a GPU with this extension
 
 ### v0.12.0 - Blank Reference for MiniMax-H3-Image
 
