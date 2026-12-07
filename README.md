@@ -7,7 +7,7 @@
 <div align="center">
 
 [![Forge Neo](https://img.shields.io/badge/Forge-Neo-blue)](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo)
-[![Version](https://img.shields.io/badge/Version-0.11.1-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
+[![Version](https://img.shields.io/badge/Version-0.12.0-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
 ![Status](https://img.shields.io/badge/Status-Work_in_progress-orange)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-green)](LICENSE)
 
@@ -45,6 +45,13 @@ Generate **videos with sound** with **[MiniMax H3](https://github.com/MiniMax-AI
 ---
 
 ## 🆕 What's New
+
+### v0.12.0 - Blank Reference for MiniMax-H3-Image
+
+- **Blank reference (experimental)** - a new **Blank reference** section in the MiniMax H3 panel, for MiniMax-H3-Image in text to image: the model gets a black picture as if for an edit, without editing anything. **From** and **to** set the part of the denoising that sees it, in percent; each sixth is one of the model's six steps
+- **The default, 33 to 100,** keeps the composition of the plain prompt and gave about 12% less pixel-level grit and a little more colour at 16 MP; **0 to 100** gives denser colour and deeper shadows, but changes the composition as another seed would
+- **The infotext records the range** (or "off"), and pasting it sets the panel back; pictures made before this version leave the panel as it is
+- An edit keeps its own pictures and does not use it. Ported from [aoleg's fork](https://github.com/aoleg/pruna-P-H3-Image-forge-neo), whose tests the numbers above come from - thanks to [@aoleg](https://github.com/aoleg). Checked on the CPU; not yet on a GPU with this extension
 
 ### v0.11.1 - Midpoint Samplers Fix
 
