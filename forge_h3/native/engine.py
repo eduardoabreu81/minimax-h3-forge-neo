@@ -52,9 +52,11 @@ def encode_memory(shape, dtype) -> int:
 # A still's sampling memory, ported from aoleg's fork (aoleg/pruna-P-H3-Image-forge-neo 8d405a3). Forge sizes the
 # headroom from the packed latent, which is small for a single frame, and left too little next to a resident text
 # encoder (an out-of-memory error and a driver crash with P-H3-Image, #8). The DiT's working memory follows its
-# sequence instead: a few hundred KB per token by the layers' widths, kept with a margin (aoleg's fork, 0.9.0).
-# MiniMax-H3-Image at 16 MP is 16k image tokens: twice this figure would push most of the DiT out of a 32 GB card.
-STILL_BYTES_PER_TOKEN = 768 * 1024
+# sequence instead. The first sampling step of aoleg's fork measured it (0.14.2): MiniMax-H3-Image with the INT8 DiT on
+# an RTX 5090 used 2.28 GiB for 16199 tokens (148 KiB per token) and 0.67 GiB for 4154 (169 KiB). Too much offloads
+# the DiT itself: the former guess of 768 KiB per token kept 13.5 GiB free at 16 MP and left 9.5 GB of the DiT in
+# system RAM, so every step waited on weight transfers. 192 KiB plus the fixed GiB is 1.8x the measured total at 16 MP.
+STILL_BYTES_PER_TOKEN = 192 * 1024
 STILL_FIXED_BYTES = 1024 * 1024 * 1024
 # the prompt's share of the sequence is not known when the reservation is made; a long edit brief is a few hundred
 STILL_TEXT_TOKENS = 1024
@@ -72,12 +74,16 @@ def _rows(latent) -> int:
 
 
 def still_sampling_tokens(generation: Generation) -> int:
-    """The DiT's sequence length for a still: the image, any audio rows, the references and the prompt's share."""
+    """The DiT's sequence length for a still: the image, any audio rows, the references and the prompt's share. An
+    edit's prompt also carries each picture's vision block, one token per 32x32 pixels of the text encoder's copy
+    (about 1000 to 1500 at a 1024 short edge), which the encoder has already placed: they are counted exactly (aoleg's
+    fork, 0.14.3)."""
     tokens = _rows(generation.shapes.video) + _rows(generation.shapes.audio) + STILL_TEXT_TOKENS
     for ref in generation.refs:
         for key in ("latent", "audio_latent"):
             if ref.get(key) is not None:
                 tokens += _rows(ref[key])
+    tokens += sum(stop - start for start, stop in generation.vision_spans)
     return tokens
 
 
@@ -264,6 +270,13 @@ class MiniMaxH3Engine(ForgeDiffusionEngine):
                   f"{', '.join(map(str, config['injection_layers']))}" + (", inpainting post_norm" if config["inpaint_post_norm"] else ""))
             self.control_model = (path, patcher)
         return self.control_model[1]
+
+    def snapback_info(self, p, image):
+        """For the stand-alone Snapback extension: whether the picture just made is an edit, and what to restore it
+        from (forge_h3/snapback.py); None when it is not."""
+        from .. import snapback
+
+        return snapback.edit_info(p, image)
 
     def keyframe_images(self) -> list[torch.Tensor]:
         """The keyframes in prompt order ("<Picture 1>" is the first frame when there is one)."""

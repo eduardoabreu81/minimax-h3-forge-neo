@@ -658,9 +658,17 @@ class H3ImageFlowTests(unittest.TestCase):
                              [(64, 64), (64, 128)])
         refs = self.engine.generation.refs
         self.assertEqual([tuple(r["latent"].shape) for r in refs], [(1, 24, 1, 4, 4), (1, 24, 1, 4, 8)])
-        # the references join the reserved sequence: 2x2 and 2x4 patch rows
-        from forge_h3.native.engine import STILL_TEXT_TOKENS, still_sampling_tokens
-        self.assertEqual(still_sampling_tokens(self.engine.generation), 6 + 4 + 8 + STILL_TEXT_TOKENS)
+        # the references join the reserved sequence: 2x2 and 2x4 patch rows, and the prompt's vision blocks (the fake
+        # text encoder places one of 3 tokens) - aoleg's fork, 0.14.3
+        from forge_h3.native.engine import (
+            STILL_BYTES_PER_TOKEN,
+            STILL_TEXT_TOKENS,
+            still_sampling_tokens,
+        )
+        self.assertEqual(self.engine.generation.vision_spans, [(0, 3)])
+        self.assertEqual(still_sampling_tokens(self.engine.generation), 6 + 4 + 8 + 3 + STILL_TEXT_TOKENS)
+        # the measured figure of aoleg's fork (0.14.2), not the former guess of 768 KiB
+        self.assertEqual(STILL_BYTES_PER_TOKEN, 192 * 1024)
 
     def small_pictures(self, stack):
         # every copy of h3_image the engine and integration.py may hold, at toy reference sizes
@@ -754,6 +762,34 @@ class H3ImageFlowTests(unittest.TestCase):
         self.assertIsNone(self.engine.generation.blank)
         self.assertFalse(self.engine.text_processing_engine_h3.plain_too)
         self.assertNotIn("H3 Blank reference", p.extra_generation_params)
+
+    def test_snapback_is_told_about_an_edit_of_picture_one_only(self):
+        # the stand-alone Snapback extension (aoleg's fork, 0.21.0 and 0.21.1) asks the engine for every finished
+        # picture; it reads version, reference (RGB, the picture's size), seen_size, preset and align
+        from test_flow import Img2Img, Txt2Img
+        with contextlib.ExitStack() as stack:
+            self.small_pictures(stack)
+            p = Img2Img()
+            p.init_images = [Image.new("RGBA", (p.width * 2, p.height * 2), (255, 0, 0, 255))]
+            self.run_still(p)
+            result = Image.new("RGB", (p.width, p.height), "blue")
+            info = self.engine.snapback_info(p, result)
+            self.assertEqual({k: v for k, v in info.items() if k != "reference"},
+                             {"version": 1, "seen_size": (int(p.h3_references[0].shape[2]), int(p.h3_references[0].shape[1])),
+                              "preset": "h3image", "align": "affine"})
+            self.assertEqual((info["reference"].mode, info["reference"].size), ("RGB", result.size))
+            self.assertEqual(info["reference"].getpixel((0, 0)), (255, 0, 0))
+            # inpainting, and an input image of other proportions (the result is laid out anew): left alone
+            p.image_mask = Image.new("L", result.size)
+            self.assertIsNone(self.engine.snapback_info(p, result))
+            p = Img2Img()  # a 50x50 input for a 3:2 result
+            self.run_still(p)
+            self.assertIsNone(self.engine.snapback_info(p, Image.new("RGB", (p.width, p.height))))
+            # text to image, with or without a blank reference: no picture was edited
+            for blank in ((), (True, 0, 100)):
+                p = Txt2Img()
+                self.run_still(p, *blank)
+                self.assertIsNone(self.engine.snapback_info(p, Image.new("RGB", (p.width, p.height))))
 
     def test_up_to_16_pictures(self):
         from test_flow import Img2Img
