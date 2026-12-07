@@ -57,8 +57,9 @@ class VideoTargetTests(unittest.TestCase):
                                     get_next_sequence_number=get_next_sequence_number)
         shared = forge_stubs.module("modules.shared", opts=self.opts)
         modules = forge_stubs.module("modules", images=images, shared=shared)
-        self.enterContext(patch.dict(sys.modules, {"modules": modules, "modules.images": images,
-                                                   "modules.shared": shared}))
+        stubs = patch.dict(sys.modules, {"modules": modules, "modules.images": images, "modules.shared": shared})
+        stubs.start()
+        self.addCleanup(stubs.stop)
 
     def test_videos_folder_with_a_counter_that_keeps_counting(self):
         first = integration.video_target(P(), 123)
