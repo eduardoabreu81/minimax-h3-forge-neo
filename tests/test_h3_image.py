@@ -367,6 +367,31 @@ class NativeTests(unittest.TestCase):
         weight = heads[0] + w[0] * heads[2] + w[1] * heads[3]
         bias = biases[0] + w[0] * biases[2] + w[1] * biases[3]
         torch.testing.assert_close(got, torch.nn.functional.linear(h, weight, bias))
+
+    def test_a_midpoint_call_takes_the_heads_of_its_own_step(self):
+        # DPM2, DPM++ 2S a and DPM++ SDE call the model between two scheduled sigmas; nearer the step's end than its
+        # start, the nearest-sigma lookup gave it the following step's heads
+        from forge_h3.native.dit import FinalLayer
+        torch.manual_seed(0)
+        layer = FinalLayer(32, 8, 96, None, 1e-5, apply_silu=False, adaln_dtype=torch.float32, pdd_steps=6)
+        with torch.no_grad():
+            for p in layer.parameters():
+                torch.nn.init.normal_(p, std=0.1)
+        x, t_emb = torch.randn(10, 32), torch.randn(1, 8)
+
+        def call(sigma, schedule):
+            return layer(x, t_emb, (2, 10, 0), None, torch.tensor(sigma), schedule, (1.0, 1.0), grid=GRID)
+
+        schedule = torch.tensor(GRID)
+        for step in range(6):
+            own = call(GRID[step], schedule)
+            for at in (0.1, 0.5, 0.9):  # fraction of the way from the step's end back to its start
+                midpoint = GRID[step + 1] + at * (GRID[step] - GRID[step + 1])
+                torch.testing.assert_close(call(midpoint, schedule), own)
+        # a 3-step schedule: a midpoint of the second step, just above its end, still spans grid intervals 2 and 3
+        coarse = torch.tensor([GRID[0], GRID[2], GRID[4], GRID[6]])
+        midpoint = GRID[4] + 0.05 * (GRID[2] - GRID[4])
+        torch.testing.assert_close(call(midpoint, coarse), call(GRID[2], coarse))
         with self.assertRaisesRegex(ValueError, "grid of 7"):
             layer(x, t_emb, (2, 10, 0), None, schedule[0], schedule, (1.0, 1.0), grid=GRID[:-1])
 

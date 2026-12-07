@@ -198,6 +198,30 @@ class DiTBlock(nn.Module):
         return _mod_gate(x, gate_mlp, half.mlp(self.mlp, h, guard), mod_segments)
 
 
+# a sigma this close to a scheduled one is that step's own (the schedule is float32; the sampler may hand it over in
+# another dtype)
+PDD_SIGMA_TOLERANCE = 1e-3
+
+
+def pdd_step(sigma, sample_sigmas) -> tuple[float, float]:
+    """The sampler step a model call at `sigma` belongs to, as its (start, end) sigmas.
+
+    A call at a scheduled sigma (within PDD_SIGMA_TOLERANCE) starts its step and ends at the next scheduled sigma,
+    which is what ComfyUI's nearest-sigma lookup gives. A call between two scheduled sigmas, the midpoint evaluation
+    of DPM2, DPM++ 2S a or DPM++ SDE, belongs to the step it lies in: the lowest scheduled sigma above it to the
+    highest one below. ComfyUI rounds such a call to the nearest scheduled sigma, so one closer to its step's end
+    took the heads of the following step (aoleg/pruna-P-H3-Image-forge-neo 0.18.2 caught it for the end of the
+    span; the start has to follow the step too, or on the checkpoint's own grid it still lands on the next head).
+    A sigma above the whole schedule starts at itself."""
+    sigma = float(sigma)
+    listed = sample_sigmas.detach().to(device="cpu", dtype=torch.float32).flatten().tolist()
+    above = [s for s in listed if s >= sigma - PDD_SIGMA_TOLERANCE]
+    below = [s for s in listed if s < sigma - PDD_SIGMA_TOLERANCE]
+    start = min(above) if above else sigma
+    end = max(below) if below else min(listed)
+    return start, end
+
+
 class FinalLayer(nn.Module):
     def __init__(self, hidden, t_dim, video_dim, audio_dim, eps, apply_silu=True, adaln_dtype=None, pdd_steps=1,
                  dtype=None, device=None):
@@ -236,17 +260,16 @@ class FinalLayer(nn.Module):
         # a step consumes the dt-weighted mean of the heads it spans
         if sample_sigmas is None:
             raise ValueError("MiniMax H3 PDD heads need the sampler's sigma schedule")
-        i = int((sample_sigmas - sigma).abs().argmin())
-        sigma_next = sample_sigmas[min(i + 1, sample_sigmas.shape[0] - 1)]
+        sigma_start, sigma_next = pdd_step(sigma, sample_sigmas)
         if grid is not None:
             # the checkpoint's own grid (ComfyUI MiniMaxH3ImageModel): the nearest grid points of the step's two sigmas
             if len(grid) != n + 1:
                 raise ValueError(f"MiniMax H3: {n} PDD heads need a grid of {n + 1} sigmas, not {len(grid)}")
-            start, stop = (min(range(n + 1), key=lambda k: abs(grid[k] - float(s))) for s in (sigma, sigma_next))
+            start, stop = (min(range(n + 1), key=lambda k: abs(grid[k] - s)) for s in (sigma_start, sigma_next))
             start = min(start, n - 1)
             stop = max(stop, start + 1)
             return _grid_head(self.video_out, mod(video_seg), grid, start, stop)
-        start, stop = (round(float(1.0 - time_shift_sigma(s, shifts[0], 1.0)) * n) for s in (sigma, sigma_next))
+        start, stop = (round(float(1.0 - time_shift_sigma(s, shifts[0], 1.0)) * n) for s in (sigma_start, sigma_next))
         start = min(start, n - 1)
         stop = max(stop, start + 1)
         return (_pdd_head(self.video_out, mod(video_seg), n, start, stop, shifts[0]),

@@ -74,6 +74,19 @@ class PddTests(unittest.TestCase):
         starts = [round(float(1.0 - time_shift_sigma(s, shift, 1.0)) * HEADS) for s in sigmas[:-1]]
         self.assertEqual(starts, list(range(0, HEADS, 4)))
 
+    def test_a_model_call_belongs_to_the_step_it_lies_in(self):
+        from forge_h3.native.dit import pdd_step
+        schedule = torch.tensor([1.0, 0.8, 0.5, 0.2, 0.0])
+        steps = [(1.0, 0.8), (0.8, 0.5), (0.5, 0.2), (0.2, 0.0)]
+        for (start, end) in steps:
+            # at the step's own sigma, as the sampler hands it over (timestep / 1000 in float32), and between the two
+            for sigma in (start, start - 2e-4, end + 0.9 * (start - end), end + 0.1 * (start - end)):
+                got = pdd_step(torch.tensor(sigma, dtype=torch.float32), schedule)
+                torch.testing.assert_close(got, (start, end), rtol=0, atol=1e-6, msg=f"sigma {sigma}")
+        # the last scheduled sigma ends at itself, and a sigma above the schedule starts at itself
+        torch.testing.assert_close(pdd_step(torch.tensor(0.0), schedule), (0.0, 0.0))
+        torch.testing.assert_close(pdd_step(torch.tensor(1.2), schedule), (1.2, 1.0), rtol=0, atol=1e-6)
+
 
 if __name__ == "__main__":
     unittest.main()
