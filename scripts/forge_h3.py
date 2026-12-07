@@ -73,6 +73,20 @@ def settings():
                                              {"choices": list(integration.OUTPUT_SCALES)}, section=section)
                            .info("still images only: shrinks the decoded picture with an exact area filter, for less "
                                  "pixel-level grit; from 16 MP, 3/4 gives 9 MP, 2/3 gives 7 MP, 1/2 gives 4 MP"))
+    # the H3-Image LCM sampler's fresh-noise scale at its first and last noise step (native/lcm.py, aoleg's fork)
+    from forge_h3.native import lcm
+    low, high = lcm.S_NOISE_RANGE
+    noise_slider = {"minimum": low, "maximum": high, "step": 0.05}
+    shared.opts.add_option(lcm.S_NOISE_START_SETTING,
+                           shared.OptionInfo(lcm.S_NOISE_START, "[H3] LCM noise, first step", gr.Slider, noise_slider,
+                                             section=section, infotext=lcm.S_NOISE_START_INFOTEXT)
+                           .info("H3-Image LCM sampler: the fresh noise added after the first step, as a multiple of "
+                                 "the step's sigma; above 1 adds fine detail, below 1 smooths"))
+    shared.opts.add_option(lcm.S_NOISE_END_SETTING,
+                           shared.OptionInfo(lcm.S_NOISE_END, "[H3] LCM noise, last step", gr.Slider, noise_slider,
+                                             section=section, infotext=lcm.S_NOISE_END_INFOTEXT)
+                           .info("H3-Image LCM sampler: the same at the last step that adds noise; the steps between "
+                                 "run linearly from first to last. Set both alike for a flat scale"))
 
 
 script_callbacks.on_ui_settings(settings)

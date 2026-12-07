@@ -723,6 +723,27 @@ class H3ImageFlowTests(unittest.TestCase):
         self.run_still(p)
         self.assertEqual(self.engine.generation.refs, [])
 
+    def test_lcm_noise_settings_reach_the_infotext_only_off_their_defaults(self):
+        # aoleg's fork, 0.15.0: under the settings' infotext names, so pasting the infotext sets them back
+        from test_flow import Txt2Img
+        opts = sys.modules["modules.shared"].opts
+        p = Txt2Img()
+        p.sampler_name = "H3-Image LCM"
+        self.run_still(p)
+        self.assertNotIn("H3 LCM noise first", p.extra_generation_params)
+        opts.h3_lcm_noise_first, opts.h3_lcm_noise_last = 1.2, 0.9
+        self.addCleanup(lambda: [delattr(opts, name) for name in ("h3_lcm_noise_first", "h3_lcm_noise_last")])
+        p = Txt2Img()
+        p.sampler_name = "H3-Image LCM"
+        self.run_still(p)
+        self.assertEqual((p.extra_generation_params["H3 LCM noise first"], p.extra_generation_params["H3 LCM noise last"]),
+                         ("1.2", "0.9"))
+        # another sampler does not use them
+        p = Txt2Img()
+        p.sampler_name = "Euler a"
+        self.run_still(p)
+        self.assertNotIn("H3 LCM noise first", p.extra_generation_params)
+
     def test_an_edit_keeps_its_own_pictures_with_the_blank_reference_on(self):
         from test_flow import Img2Img
         with contextlib.ExitStack() as stack:
@@ -839,12 +860,35 @@ class FakeDenoiser:
 
 @unittest.skipIf(torch is None, "needs torch")
 class LCMTests(unittest.TestCase):
-    """The H3-Image LCM sampler (aoleg's fork, 0.12.0): LCM with a noise scale falling from 1.10 to 0.90."""
+    """The H3-Image LCM sampler (aoleg's fork, 0.12.0 and 0.15.0): LCM with a noise scale falling from 1.10 to 0.90,
+    or from the two Settings values."""
 
-    def test_the_noise_scale(self):
+    def test_the_noise_scale_runs_over_the_steps_that_add_noise(self):
         from forge_h3.native import lcm
-        self.assertEqual([round(lcm.noise_scale(i, 6), 4) for i in range(6)], [1.10, 1.06, 1.02, 0.98, 0.94, 0.90])
+        # Simple at 6 steps adds noise after the first five; the step to 0 adds none
+        self.assertEqual([round(lcm.noise_scale(i, 5), 4) for i in range(5)], [1.10, 1.05, 1.00, 0.95, 0.90])
         self.assertEqual(lcm.noise_scale(0, 1), lcm.S_NOISE_START)
+        self.assertEqual([lcm.noise_scale(i, 3, 1.5, 1.5) for i in range(3)], [1.5, 1.5, 1.5])
+
+    def test_the_settings_are_read_and_clamped_to_the_slider_range(self):
+        from forge_h3.native import lcm
+        shared = types.SimpleNamespace(opts=types.SimpleNamespace())
+        with patch.dict(sys.modules, {"modules": types.SimpleNamespace(shared=shared), "modules.shared": shared}):
+            self.assertEqual(lcm.noise_settings(), (1.10, 0.90))
+            shared.opts.h3_lcm_noise_first, shared.opts.h3_lcm_noise_last = 1.6, 0.7
+            self.assertEqual(lcm.noise_settings(), (1.6, 0.7))
+            shared.opts.h3_lcm_noise_first, shared.opts.h3_lcm_noise_last = 9.0, "x"
+            self.assertEqual(lcm.noise_settings(), (2.0, 0.90))
+
+    def test_explicit_scales_override_the_settings(self):
+        from forge_h3.native.lcm import sample_h3_image_lcm
+        clean = torch.zeros(1, 1, 2, 2)
+        noise = torch.ones_like(clean)
+        model = FakeDenoiser(clean)
+        sample_h3_image_lcm(model, clean, torch.tensor([1.0, 0.5, 0.25, 0.0]), noise_sampler=lambda *_: noise,
+                            s_noise=2.0, s_noise_end=0.5)
+        torch.testing.assert_close(model.calls[1][0], 0.5 * 2.0 * noise)
+        torch.testing.assert_close(model.calls[2][0], 0.25 * 0.5 * noise)
 
     def test_each_step_noises_the_clean_estimate_afresh(self):
         from forge_h3.native.lcm import sample_h3_image_lcm
@@ -857,9 +901,9 @@ class LCMTests(unittest.TestCase):
                                   noise_sampler=lambda s, s_next: drawn.append((float(s), float(s_next))) or noise)
         self.assertEqual([round(s, 4) for _, s in model.calls], [1.0, 0.75, 0.25])
         self.assertEqual((drawn, seen), ([(1.0, 0.75), (0.75, 0.25)], [0, 1, 2]))
-        # three steps: the scale runs 1.10, 1.00, 0.90 (the last unused: the step to 0 adds no noise)
+        # three steps, two of them add noise: the scale runs 1.10 then 0.90 (the step to 0 adds none)
         torch.testing.assert_close(model.calls[1][0], 0.75 * 1.10 * noise + 0.25 * clean)
-        torch.testing.assert_close(model.calls[2][0], 0.25 * 1.00 * noise + 0.75 * clean)
+        torch.testing.assert_close(model.calls[2][0], 0.25 * 0.90 * noise + 0.75 * clean)
         torch.testing.assert_close(out, clean)
 
     def test_registered_with_forge(self):

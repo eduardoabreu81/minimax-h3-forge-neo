@@ -488,6 +488,13 @@ def process(p, blank=False, blank_from=blank_reference.DEFAULT_START, blank_to=b
     engine.set_output_scale(scale)
     if scale < 1:
         p.extra_generation_params["H3 Output scale"] = scale_label
+    from .native import lcm
+    if getattr(p, "sampler_name", None) == lcm.SAMPLER:
+        # recorded under the settings' infotext names when they are not the defaults, so pasting sets them back
+        first, last = lcm.noise_settings()
+        if (first, last) != (lcm.S_NOISE_START, lcm.S_NOISE_END):
+            p.extra_generation_params[lcm.S_NOISE_START_INFOTEXT] = f"{first:g}"
+            p.extra_generation_params[lcm.S_NOISE_END_INFOTEXT] = f"{last:g}"
     p.extra_generation_params.update({"H3 Variant": "FastH3"} if getattr(p, "h3_fast", False) else {})
     if request.variant == PH3_IMAGE:
         _use_ph3_sampling(p)
