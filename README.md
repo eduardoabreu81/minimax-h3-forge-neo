@@ -7,7 +7,7 @@
 <div align="center">
 
 [![Forge Neo](https://img.shields.io/badge/Forge-Neo-blue)](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo)
-[![Version](https://img.shields.io/badge/Version-0.10.0-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
+[![Version](https://img.shields.io/badge/Version-0.11.0-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
 ![Status](https://img.shields.io/badge/Status-Work_in_progress-orange)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-green)](LICENSE)
 
@@ -45,6 +45,12 @@ Generate **videos with sound** with **[MiniMax H3](https://github.com/MiniMax-AI
 ---
 
 ## 🆕 What's New
+
+### v0.11.0 - Videos Saved Like Forge Neo's
+
+- **Videos in Forge Neo's video folder** - H3 videos now go to the Output directory for videos (or the single Output directory, when Settings sets one), no longer to the image folder. With Save Images to Subdirectory on, they follow the same folder pattern as your images, by date for example ([#14](https://github.com/eduardoabreu81/minimax-h3-forge-neo/issues/14), thanks to [@AMGarkin](https://github.com/AMGarkin))
+- **File names that sort** - videos are named like your images, `<counter>-<filename pattern>.mp4` (by default `00042-123456789.mp4`), so the newest one sorts last; the settings `.json` and the `-upscaled` / `-control` copies keep the same name ([#14](https://github.com/eduardoabreu81/minimax-h3-forge-neo/issues/14))
+- **No more aborted runs from a leftover Refiner** - an H3 generation ignores a Refiner that another preset (Wan) left on, and says so in the console ([#14](https://github.com/eduardoabreu81/minimax-h3-forge-neo/issues/14))
 
 ### v0.10.0 - Smaller Text Encoders and Cleaner Still Images
 
