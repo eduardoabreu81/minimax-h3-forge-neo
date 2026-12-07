@@ -7,7 +7,7 @@
 <div align="center">
 
 [![Forge Neo](https://img.shields.io/badge/Forge-Neo-blue)](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo)
-[![Version](https://img.shields.io/badge/Version-0.11.0-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
+[![Version](https://img.shields.io/badge/Version-0.11.1-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
 ![Status](https://img.shields.io/badge/Status-Work_in_progress-orange)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-green)](LICENSE)
 
@@ -45,6 +45,10 @@ Generate **videos with sound** with **[MiniMax H3](https://github.com/MiniMax-AI
 ---
 
 ## 🆕 What's New
+
+### v0.11.1 - Midpoint Samplers Fix
+
+- **DPM2, DPM++ 2S a and DPM++ SDE use the right output heads** - these samplers also call the model halfway through a step. With MiniMax-H3-Image, and with H3 and an Acc LoRA, a call past the middle of a step took the output heads of the following step as well; it now takes its own step's. Pictures and clips made with these samplers change; Euler, LCM, Heun and the other samplers give the same results as before. Thanks to [@aoleg](https://github.com/aoleg), whose fork found the problem
 
 ### v0.11.0 - Videos Saved Like Forge Neo's
 
