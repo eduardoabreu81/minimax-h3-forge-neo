@@ -241,7 +241,11 @@ Every prompt, the exact settings and the generation times - plus more clips, Fas
 - **Blank reference (experimental)**, in the MiniMax H3 panel: in text to image, the model gets a black picture as if for an edit, without editing anything. **From** and **to** set the part of the denoising that sees it, as percentages: each sixth is one of the model's six steps. The default, 33 to 100, keeps the composition of the plain prompt and gave about 12% less pixel-level grit and a little more colour at 16 MP; 0 to 100 gives denser colour and deeper shadows, but changes the composition as another seed would. The infotext records the range, and pasting it sets the panel back. From [aoleg's fork](https://github.com/aoleg/pruna-P-H3-Image-forge-neo), whose tests these are; not used in an edit, which has its own pictures
 - **LCM noise:** **Settings → MiniMax H3 → [H3] LCM noise, first step** and **last step** (1.10 and 0.90 by default, 0.5 to 2.0) set how much fresh noise the H3-Image LCM sampler adds between steps, which decides how much fine detail the picture gets: higher adds texture, lower smooths. The steps between run linearly from one to the other; the same value in both gives a flat scale. With the blank reference, aoleg found 1.2 and 0.9 gave the least grit. The infotext records values other than the defaults, and pasting it sets them back. From [aoleg's fork](https://github.com/aoleg/pruna-P-H3-Image-forge-neo)
 - **Cleaner decoding (experimental):** the Steppe translator and a FLUX.2 VAE, selected next to its VAE, decode the picture through the FLUX.2 VAE - no grain at 100% zoom, the texture kept, about 10% slower. The Ostris H3 Image VAE is a simpler swap with less grain and a softer texture. See [Image Decoders](https://github.com/eduardoabreu81/minimax-h3-forge-neo/wiki/Image-Decoders)
-- It follows **long, detailed English descriptions** of the whole picture best. MiniMax's prompt expander is not included: write the detailed prompt yourself, or let another LLM expand it
+- **Wan2GP's files work too:** the MiniMax-H3-Image checkpoints from [Wan2GP](https://github.com/deepbeepmeep/Wan2GP) (pruned and full, int8 and bf16) load as they are; the extension turns their layout into the official one when it loads them
+- **2 or 4 steps with pDMD:** add `<lora:minimax_h3_pdmd_2nfe_bf16:1>` and pick **Euler** with 2 or 4 steps; the steps then follow the schedule the LoRA was trained on. 4 steps are crisper than 2; at 4 MP the whole picture is only a little faster than 6 steps, since reading the prompt and decoding take as long as before
+- **Regenerate 2K Detail (experimental here):** turn on Forge's **Hires. fix** with **Upscale by 2** and a **Latent** upscaler: the picture is made at half the size, enlarged by the MiniMax H3 latent upscaler and finished in 3 detail steps with the Open-H3 Regenerate 2K LoRA. Wan2GP made it for P-H3-Image; on MiniMax-H3-Image it gives a lot of fine detail, sometimes too much
+- **Below 4 MP:** a smaller Width x Height is generated at 4 MP with the same proportions and scaled down with an exact area filter, as Wan2GP does - small text and fine detail come out much cleaner. **Settings → MiniMax H3 → [H3] MiniMax-H3-Image below 4 MP** switches back to generating at the size asked; the infotext records the size generated
+- It follows **long, detailed English descriptions** of the whole picture best. MiniMax's prompt expander is not included: write the detailed prompt yourself, or let [Prompt Refiner](https://github.com/eduardoabreu81/sd-webui-prompt-refiner) write it with its MiniMax presets, using a text encoder you already have
 
 ### 🖼️ P-H3-Image (Experimental)
 
@@ -249,7 +253,9 @@ Every prompt, the exact settings and the generation times - plus more clips, Fas
 - Pick the **ph3** UI preset (Euler, 8 steps, CFG 1, 2048x2048), then its checkpoint (or H3's FL2VA checkpoint with its LoRA), **its text encoder and its VAE** - no audio VAE. Forge remembers the checkpoint and files of each preset, so from then on **h3** and **ph3** switch the files too
 - The extension recognizes P-H3-Image from the files and sets **Output** to **Still image** by itself; it always samples on its own schedule with both shifts at 1
 - **Editing** in img2img: the input image is `<Picture 1>`, the ImageStitch gallery the next ones. A short instruction ("put the hat from `<Picture 2>` on him") is sent as `Edit <Picture 1>. ...`, as in PrunaAI's workflow
-- PrunaAI's prompt upsampler (a 9B language model) is not included: write the detailed prompt yourself, or let another LLM expand it
+- **2 or 4 steps with pDMD** and **Regenerate 2K Detail** through Hires. fix, as for MiniMax-H3-Image above: Upscale by 2, a Latent upscaler, Width and Height at half the final size. Faces can change in the detail pass; a lower **Denoising strength** (0.5) keeps them closer
+- Wan2GP's `qkv_split` VAE files load as they are, and give the same picture as the regular VAE
+- PrunaAI's prompt upsampler (a 9B language model) is not included: write the detailed prompt yourself, or let [Prompt Refiner](https://github.com/eduardoabreu81/sd-webui-prompt-refiner) write it with its MiniMax presets
 
 ### 🪶 Smaller Text Encoders (Experimental)
 
@@ -257,6 +263,7 @@ Every prompt, the exact settings and the generation times - plus more clips, Fas
 - Works with **H3**, **MiniMax-H3-Image** and **P-H3-Image**; select the Qwen 3.5 file and the key made for it, with the usual VAEs
 - Spoken lines stay whole and stills keep their written text in our tests; the console and the infotext mark it as an experiment
 - The text encoder reads the text only: pictures and reference videos reach the model through the VAE, as before
+- **P-H3-Image's text encoder** (a Qwen3-VL 4B, about 5 GB) can also take the place of the 32B in front of the **H3 video** checkpoints, as Wan2GP offers: select it with H3's video and audio VAEs. In our test the clip kept the scene, the motion and a spoken line; Wan2GP notes that it follows long prompts less closely than the 32B
 - Files, clips side by side and stills: [Smaller Text Encoders](https://github.com/eduardoabreu81/minimax-h3-forge-neo/wiki/Smaller-Text-Encoders) in the wiki
 
 ### 🖼️ First and Last Frame
@@ -297,12 +304,14 @@ Every prompt, the exact settings and the generation times - plus more clips, Fas
 - **Steps** stays the quality control, as with any model
 - The **h3** UI preset sets the sampler, schedule, steps, CFG and Shift
 - A small **MiniMax H3** panel holds the video options, including an **Upscale** of the finished video with Forge's upscalers
-- Hires. fix and the Refiner, which do nothing for H3 video, are hidden while an H3 checkpoint is selected
+- Hires. fix and the Refiner, which do nothing for H3 video, are hidden while an H3 video checkpoint is selected; with MiniMax-H3-Image and P-H3-Image, Hires. fix stays and runs Regenerate 2K Detail
 
 ### ⚡ Faster Generation
 
 - **Turbo LoRAs** - 8 steps instead of 20, about twice as fast
-- **Acc 8-Step LoRAs** by alibaba-pai - 8 steps with the look of 20, and they work together with other LoRAs
+- **Acc 8-Step LoRAs** by alibaba-pai - 8 steps with the look of 20, and they work together with other LoRAs. A LoRA made for the full checkpoint also works on the pruned one and the other way round when a checkpoint of the other build is in your checkpoints folder; without it, the layers that do not fit are left out with one clear message
+- **pDMD** - MiniMax-H3-Image and P-H3-Image in 2 or 4 steps
+- **Faster video decoding** - Wan2GP's **Sol VAE**, a distilled decoder that works on whole frames, and the lighter **LightVAE lite**, in place of the video VAE
 - **FastH3** - a distilled 8-step checkpoint, no LoRA needed, with the sparse attention it was trained with
 - **Community turbo checkpoints** that already include the distillation
 - **Sparse Attention Integrated** - long clips up to a quarter faster, with the prompt and the soundtrack kept exact
@@ -315,6 +324,7 @@ Every prompt, the exact settings and the generation times - plus more clips, Fas
 - **24 GB cards** work with Forge's own offloading - 10-second clips on an RTX 4090 without Never OOM
 - **Never OOM Integrated** works with H3 - a 6-second clip in about 22 GB of VRAM
 - **Smaller formats** - W4A8 and INT4 files, GGUF checkpoints and a GGUF text encoder, for less RAM and disk
+- **Wan2GP's files** - its checkpoints, VAEs and LoRAs for H3 load in Forge as they are, without converting anything on disk
 - Switching from H3 to another model releases it first, so system RAM does not run out
 
 ### 🛡️ Safe by Design
@@ -358,6 +368,7 @@ Every prompt, the exact settings and the generation times - plus more clips, Fas
 | Fun ControlNet (motion control, inpainting) | [minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot](https://huggingface.co/Kijai/MiniMax-H3-experimental/blob/main/model_patches/minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors) (Kijai) | `models/ControlNet` |
 | Acc 8-Step LoRA, FL2VA | [MiniMax-H3-FL2VA-Acc-8Step_pruned_comfy](https://huggingface.co/Kijai/MiniMax-H3-experimental/blob/main/loras/MiniMax-H3-FL2VA-Acc-8Step_pruned_comfy.safetensors) (Kijai) | `models/Lora` |
 | Acc 8-Step LoRA, Ref2VA | [MiniMax-H3-Ref2VA-Acc-8Step_pruned_comfy](https://huggingface.co/Kijai/MiniMax-H3-experimental/blob/main/loras/MiniMax-H3-Ref2VA-Acc-8Step_pruned_comfy.safetensors) (Kijai) | `models/Lora` |
+| Sol VAE (faster video decoding) | [minimax_h3_sol_vae_int8_convrot](https://huggingface.co/DeepBeepMeep/MiniMax-H3/blob/main/minimax_h3/minimax_h3_sol_vae_int8_convrot.safetensors) (Wan2GP), in place of the video VAE | `models/VAE` |
 
 **P-H3-Image (experimental), for still images only** - from [PrunaAI/P-H3-Image-Comfy](https://huggingface.co/PrunaAI/P-H3-Image-Comfy/tree/main). In the **ph3** UI preset, select the checkpoint with **only** its text encoder and its VAE (no H3 text encoder, no audio VAE):
 
@@ -384,6 +395,14 @@ MiniMax-H3-Image has its own license, different from H3's: a company with more t
 | Steppe translator (TensorForger) | [steppe_h3_to_flux_2_200M_1step](https://huggingface.co/TensorForger/Steppe-H3-to-Flux.2/blob/main/steppe_h3_to_flux_2_200M_1step.safetensors) | 0.4 GB |
 | FLUX.2 VAE, small decoder (Black Forest Labs) | [full_encoder_small_decoder](https://huggingface.co/black-forest-labs/FLUX.2-small-decoder/blob/main/full_encoder_small_decoder.safetensors), or Comfy-Org's `flux2-vae` | 0.25 GB |
 | Or, alone: Ostris H3 Image VAE | [ostris_h3_image_vae_fp16](https://huggingface.co/ostris/ostris_h3_image_vae/blob/main/ostris_h3_image_vae_fp16.safetensors), in place of `minimax_h3_image_vae_fp16` | 1.2 GB |
+
+**For both image models (optional):**
+
+| Part | File | Size | Folder |
+| :--- | :--- | :--- | :--- |
+| pDMD LoRA (2 or 4 steps) | [minimax_h3_pdmd_2nfe_bf16](https://huggingface.co/DeepBeepMeep/MiniMax-H3/blob/main/loras/minimax_h3_pdmd_2nfe_bf16.safetensors) | 1.4 GB | `models/Lora` |
+| Open-H3 Regenerate 2K LoRA (Hires. fix) | [open_h3_regenerate_2k_lora](https://huggingface.co/DeepBeepMeep/MiniMax-H3/blob/main/loras/open_h3_regenerate_2k_lora.safetensors) - found by itself, no `<lora:...>` needed | 6.2 GB | `models/Lora` |
+| MiniMax H3 latent upscaler (Hires. fix) | downloaded by itself on first use, from [LBH-123-AI](https://huggingface.co/LBH-123-AI/Minimax_h3_latent_Upscaler) | 0.7 GB | `models/latent_upscale_models` |
 
 Instead of its checkpoint, H3's own `minimax_h3_fl2va` checkpoint with PrunaAI's [p-h3-image_lora_bf16](https://huggingface.co/PrunaAI/P-H3-Image-Comfy/blob/main/loras/p-h3-image_lora_bf16.safetensors) at weight 1 should work too. P-H3-Image has its own license terms - read its model card before using it.
 
@@ -414,6 +433,8 @@ Instead of its checkpoint, H3's own `minimax_h3_fl2va` checkpoint with PrunaAI's
 | **FastH3** checkpoint | Res Multistep | Simple | 8 | 1 | 10 |
 | **Acc 8-Step LoRA** at weight 1 | **Euler** | Simple | 8 | 1 | 12 |
 | **P-H3-Image** (the ph3 preset) | **Euler** | not used (its own) | 8 | 1 | not used (1) |
+| **MiniMax-H3-Image** (the h3i preset) | H3-Image LCM | Simple | 6 | 1 | not used |
+| **pDMD LoRA** at weight 1, either image model | **Euler** | not used (the LoRA's) | 2 or 4 | 1 | not used (12) |
 
 Start from the **h3** preset and change the steps and Shift by hand for a turbo LoRA or FastH3.
 
@@ -493,6 +514,9 @@ With the default range, a person or object turning on itself may "morph" instead
 - **[PrunaAI](https://huggingface.co/PrunaAI/P-H3-Image-Comfy)** - P-H3-Image and its ComfyUI files; the port follows ComfyUI's native P-H3-Image support
 - **[Comfy-Org](https://huggingface.co/Comfy-Org/MiniMax-H3)** - the model files and the turbo LoRAs
 - **[FastVideo](https://huggingface.co/FastVideo/FastVideo-FastH3-8-Step-V2)** - FastH3
+- **[Wan2GP](https://github.com/deepbeepmeep/Wan2GP)** by DeepBeepMeep - its H3 files, the pDMD and Regenerate 2K methods, and the files they use
+- **[LBH-123-AI](https://huggingface.co/LBH-123-AI/Minimax_h3_latent_Upscaler)** - the MiniMax H3 latent upscaler (Apache-2.0)
+- **[Sol-H3-VAE](https://huggingface.co/Efficient-Large-Model)** by NVIDIA - the reference of the Sol decoder (Apache-2.0)
 - **[Kijai](https://huggingface.co/Kijai)** - the INT8 video VAE and the W4A8 checkpoints
 - **[Merserk](https://huggingface.co/Merserk/MiniMax-H3-INT4-ConvRot)** - the INT4 text encoder
 - **[unsloth](https://huggingface.co/unsloth/MiniMax-H3-GGUF)** - GGUF checkpoints
