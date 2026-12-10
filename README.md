@@ -7,7 +7,7 @@
 <div align="center">
 
 [![Forge Neo](https://img.shields.io/badge/Forge-Neo-blue)](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo)
-[![Version](https://img.shields.io/badge/Version-0.13.0-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
+[![Version](https://img.shields.io/badge/Version-0.14.0-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
 ![Status](https://img.shields.io/badge/Status-Work_in_progress-orange)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-green)](LICENSE)
 
@@ -45,6 +45,19 @@ Generate **videos with sound** with **[MiniMax H3](https://github.com/MiniMax-AI
 ---
 
 ## 🆕 What's New
+
+### v0.14.0 - Wan2GP Files, pDMD and Regenerate 2K Detail
+
+- **Wan2GP's MiniMax-H3-Image files load** - the checkpoints from [Wan2GP](https://github.com/deepbeepmeep/Wan2GP) stopped with `KeyError: 'model.diffusion_model.final_layer.video_out.weight'`: Wan2GP stores the model's six output heads in a layout of its own. The extension now turns it into the official one when it loads the file, exactly, so the pruned and the full files work as they are. With Euler and the same seed, Wan2GP's pruned file gives practically the same picture as Comfy-Org's ([Haoming02/sd-webui-forge-classic#1632](https://github.com/Haoming02/sd-webui-forge-classic/issues/1632#issuecomment-7567797029), thanks to [@Legija-Riff](https://github.com/Legija-Riff))
+- **Wan2GP's other H3 files** - its bf16 checkpoints (attention stored in another order) and its `qkv_split` VAEs are reordered on load; the `qkv_split` VAEs give the same picture as the regular ones, pixel for pixel. Before, they would have loaded without an error and given a wrong result
+- **pDMD: 2 or 4 steps** for MiniMax-H3-Image and P-H3-Image - add `<lora:minimax_h3_pdmd_2nfe_bf16:1>` and pick Euler with 2 or 4 steps; the steps follow the schedule the LoRA was trained on, and the infotext says so
+- **Regenerate 2K Detail through Hires. fix** - with P-H3-Image (and MiniMax-H3-Image, experimental), turn on Forge's Hires. fix with Upscale by 2 and a Latent upscaler: the picture is made at half the size, enlarged by the MiniMax H3 latent upscaler (downloaded by itself on first use) and finished in 3 detail steps with the Open-H3 Regenerate 2K LoRA, found by itself in your LoRA folder. Faces can change; a lower Denoising strength keeps them closer
+- **MiniMax-H3-Image below 4 MP** - a smaller picture is now generated at 4 MP with the same proportions and scaled down with an exact area filter, as Wan2GP does: small text and fine detail come out much cleaner. **Settings → MiniMax H3 → [H3] MiniMax-H3-Image below 4 MP** switches back to the size asked, and the infotext records the size generated
+- **Other video decoders (experimental)** - Wan2GP's **Sol VAE**, a distilled decoder that works on whole frames (about four times faster than the full VAE in Wan2GP's measurements), and the lighter **LightVAE lite** work in place of the video VAE
+- **P-H3-Image's text encoder in front of H3 video (experimental)** - the 4B encoder (about 5 GB) can take the place of the 32B with the video checkpoints, as Wan2GP offers
+- **LoRAs across the full and pruned builds** - a LoRA made for the full checkpoint works on the pruned one, and the other way round, when a checkpoint of the other build is in your checkpoints folder; without it, the layers that do not fit are left out with one clear message instead of an error for each
+- **Prompts written for you** - [Prompt Refiner](https://github.com/eduardoabreu81/sd-webui-prompt-refiner) now has MiniMax H3 presets that turn a short idea into the long description these models want, using a text encoder you already have
+- **Checked on a GPU** (A40, 48 GB): 34 generations covering each item above. Not yet on a GPU: Wan2GP's bf16 checkpoints (40 GB and more each) and the LoRA conversion with both builds present, checked on the CPU only
 
 ### v0.13.0 - LCM Noise Settings and Snapback
 
