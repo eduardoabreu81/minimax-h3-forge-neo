@@ -311,7 +311,7 @@ Every prompt, the exact settings and the generation times - plus more clips, Fas
 - **Turbo LoRAs** - 8 steps instead of 20, about twice as fast
 - **Acc 8-Step LoRAs** by alibaba-pai - 8 steps with the look of 20, and they work together with other LoRAs. A LoRA made for the full checkpoint also works on the pruned one and the other way round when a checkpoint of the other build is in your checkpoints folder; without it, the layers that do not fit are left out with one clear message
 - **pDMD** - MiniMax-H3-Image and P-H3-Image in 2 or 4 steps
-- **Faster video decoding** - Wan2GP's **Sol VAE**, a distilled decoder that works on whole frames, and the lighter **LightVAE lite**, in place of the video VAE
+- **Other video decoders** - Wan2GP's **Sol VAE**, a distilled decoder that works on whole frames (about four times faster than the full VAE in Wan2GP's measurements), and the lighter **LightVAE lite**, in place of the video VAE
 - **FastH3** - a distilled 8-step checkpoint, no LoRA needed, with the sparse attention it was trained with
 - **Community turbo checkpoints** that already include the distillation
 - **Sparse Attention Integrated** - long clips up to a quarter faster, with the prompt and the soundtrack kept exact
