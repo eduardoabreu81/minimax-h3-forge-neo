@@ -7,7 +7,7 @@
 <div align="center">
 
 [![Forge Neo](https://img.shields.io/badge/Forge-Neo-blue)](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo)
-[![Version](https://img.shields.io/badge/Version-0.14.0-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
+[![Version](https://img.shields.io/badge/Version-0.14.1-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
 ![Status](https://img.shields.io/badge/Status-Work_in_progress-orange)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-green)](LICENSE)
 
@@ -45,6 +45,12 @@ Generate **videos with sound** with **[MiniMax H3](https://github.com/MiniMax-AI
 ---
 
 ## 🆕 What's New
+
+### v0.14.1 - Wan2GP's Image VAE and Quanto Text Encoder
+
+- **Wan2GP's MiniMax-H3-Image VAE loads** - its `minimax_h3_image_vae_fp16` stopped with `size mismatch for video.post_quant_conv.weight`: Wan2GP stores one 1x1 convolution of the decoder in 3D, where Comfy-Org's file of the same name stores it in 2D. The extension now reshapes it when it loads the file, and it gives the same picture ([#15](https://github.com/eduardoabreu81/minimax-h3-forge-neo/issues/15), thanks to [@Legija-Riff](https://github.com/Legija-Riff))
+- **Wan2GP's int8 32B text encoder loads** - `Qwen3-VL-32B-Instruct-layer50_quanto_bf16_int8` is saved in optimum-quanto's format, which Forge Neo could not read: Forge closed without a message. The extension now converts it on load to the int8 layout Forge already runs, with no extra RAM ([#15](https://github.com/eduardoabreu81/minimax-h3-forge-neo/issues/15))
+- **Checked on a GPU** (A40, 48 GB): Wan2GP's pruned MiniMax-H3-Image checkpoint and VAE, with the quanto 32B and with P-H3-Image's 4B text encoder, 2048x2048 stills without errors
 
 ### v0.14.0 - Wan2GP Files, pDMD and Regenerate 2K Detail
 
