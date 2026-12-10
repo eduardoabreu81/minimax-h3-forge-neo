@@ -309,6 +309,9 @@ def _quantization(header, keys, path=None):
         return " + ".join(labels)
     if any(k.endswith(".weight_s_rel") for k in keys):
         return "w6a8"
+    if _is_quanto(header, keys):
+        # Wan2GP's optimum-quanto int8, loaded as int8 with per-row scales (native/quanto.py)
+        return "int8"
     if any("weight_scale" in k or "scale_weight" in k for k in keys):
         return "int8" if any(v.get("dtype") == "I8" for k, v in header.items() if k != "__metadata__") else "fp8"
     return "plain"
@@ -328,6 +331,12 @@ def _gguf_quantization(path, header, role):
         if k != "__metadata__" and v["dtype"] not in GGUF_PLAIN:
             counts[v["dtype"]] = counts.get(v["dtype"], 0) + 1
     return f"gguf {max(counts, key=counts.get)}" if counts else "gguf"
+
+
+def _is_quanto(header, keys) -> bool:
+    """optimum-quanto's layout: a quantized weight is stored as weight._data and weight._scale."""
+    metadata = header.get("__metadata__", {})
+    return metadata.get("quantization_format") == "quanto" or any(k.endswith(".weight._data") for k in keys)
 
 
 def inspect_model(path):

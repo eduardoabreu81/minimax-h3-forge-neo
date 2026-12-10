@@ -26,6 +26,7 @@ from . import (
     model,
     ph3,
     platos_key,
+    quanto,
     release,
     sol_vae,
     steppe,
@@ -179,6 +180,9 @@ def _hook_replace_state_dict() -> None:
             from ..models import read_header
             metadata = read_header(rest[-1]).get("__metadata__", {})
             _replace(sd, f"{guess.vae_key_prefix[0]}video.", vae.convert_video_vae(asd, metadata))
+        elif quanto.is_quanto(asd) and _is_h3_text_encoder(converted := quanto.convert_text_encoder(asd)):
+            # Wan2GP's quanto int8 build of H3's text encoder, as Comfy-Org's int8 file without the rotation
+            _replace(sd, te, converted)
         elif _is_h3_text_encoder(asd):
             _replace(sd, te, asd)
         elif vae.is_audio_vae(asd):
@@ -250,6 +254,7 @@ def _load_steppe_decoder(state_dict: dict):
 def _load_vae(state_dict: dict) -> vae.AutoencoderMiniMaxH3:
     decoder = _load_steppe_decoder(state_dict) if isinstance(state_dict, dict) else None
     if isinstance(state_dict, dict) and h3_image.is_vae(state_dict, "video."):
+        state_dict = h3_image.convert_vae(state_dict, "video.")
         pair = _load_image_vae(state_dict, "MiniMax-H3-Image", h3_image.H3ImageVAE, h3_image.AutoencoderH3Image)
         # a plain tuple, not submodules: the image VAE's patcher keeps its own size
         pair.steppe_decoder = decoder

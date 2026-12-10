@@ -50,6 +50,8 @@ H3I_DIT = ("minimax_h3_image_pruned_bf16", "minimax_h3_image_pruned_int8_convrot
 # Wan2GP's repacks: the PDD heads whole, on their own axis (native/detect.official_heads)
 WAN2GP_DIT = ("MiniMax-H3-Image-pruned_rank8_int8_convrot", "MiniMax-H3-Image_int8_convrot")
 H3I_VAE = ("minimax_h3_image_vae_fp16", "minimax_h3_image_original_vae")
+# Wan2GP's repack of the image VAE: a 1x1x1 3D post-quant kernel and no decoder mask token (h3_image.convert_vae)
+WAN2GP_VAE = "wan2gp_minimax_h3_image_vae_fp16"
 H3_TE = "qwen3vl_32b_minimax_h3_int8_convrot"
 GRID = (1.0, 0.9675236940383911, 0.8875485062599182, 0.75, 0.5327739119529724, 0.23200887441635132, 0.0)
 # what test_native.layout_problems does not already set aside: the w4a8 codebook and ComfyUI's attention choice
@@ -90,7 +92,7 @@ class ComponentTests(Files, unittest.TestCase):
         for name in H3I_DIT + WAN2GP_DIT:
             item = inspect_model(self.file(name))
             self.assertEqual((item.role, item.variant), ("dit", "image"), name)
-        for name in H3I_VAE:
+        for name in H3I_VAE + (WAN2GP_VAE,):
             self.assertEqual(inspect_model(self.file(name)).role, "h3i_vae", name)
         # the neighbours keep theirs: P-H3-Image's VAE has the same single-frame decoder, twice as wide
         self.assertEqual(inspect_model(self.file("p-h3-image_vae_bf16")).role, "ph3_vae")
@@ -122,6 +124,20 @@ class ComponentTests(Files, unittest.TestCase):
             with self.subTest(message=message, parts=[p.name for p in parts]):
                 with self.assertRaisesRegex(H3Error, message):
                     resolve_components(checkpoint_path, parts)
+
+    def test_wan2gp_quanto_text_encoder_is_h3s(self):
+        # #15: Wan2GP's int8 Qwen3-VL-32B in optimum-quanto's format (native/quanto.py converts it on load)
+        quanto = {"language_model.embed_tokens.weight": ("BF16", (151936, 5120)),
+                  "language_model.layers.49.mlp.down_proj.weight._data": ("I8", (5120, 25600)),
+                  "language_model.layers.49.mlp.down_proj.weight._scale": ("BF16", (5120, 1)),
+                  "language_model.layers.49.mlp.down_proj.input_scale": ("BF16", ()),
+                  "visual.blocks.0.attn.qkv.weight._data": ("I8", (3456, 1152))}
+        path = checkpoint(self.root / "Qwen3-VL-32B-Instruct-layer50_quanto_bf16_int8.safetensors", quanto,
+                          {"quantization_format": "quanto"})
+        item = inspect_model(path)
+        self.assertEqual((item.role, item.quantization), ("text_encoder", "int8"))
+        components = resolve_components(self.file("MiniMax-H3-Image_int8_convrot"), [path, self.file(WAN2GP_VAE)])
+        self.assertEqual([m.role for m in components.models], ["dit", "text_encoder", "h3i_vae"])
 
     def test_p_h3_images_text_encoder_is_an_experiment(self):
         # aoleg's fork (0.9.1, #8): Pruna's 4B encoder stands in for H3's 32B one in front of this checkpoint too
@@ -308,6 +324,35 @@ class NativeTests(unittest.TestCase):
             self.assertTrue(is_vae({k: torch.empty(v["shape"], device="meta") for k, v in header.items() if k != "__metadata__"}))
         self.assertEqual(vae.decoder.pos_embed.n_dim, 2)
         self.assertEqual(len(vae.decoder.transformer_blocks), 24)
+
+    def test_wan2gp_vae_loads_as_the_published_one(self):
+        # #15: "size mismatch for video.post_quant_conv.weight ... [24, 24, 1, 1, 1] ... [24, 24, 1, 1]"
+        from forge_h3.native.h3_image import H3ImageVAE, convert_vae
+        with torch.device("meta"):
+            vae = H3ImageVAE()
+        header = self.headers[WAN2GP_VAE]
+        sd = {f"video.{k}": torch.empty(v["shape"], device="meta") for k, v in header.items() if k != "__metadata__"}
+        converted = {k.removeprefix("video."): v for k, v in convert_vae(sd, "video.").items()}
+        self.assertEqual(tuple(converted["post_quant_conv.weight"].shape), (24, 24, 1, 1))
+        problems = self.problems(vae, {k: {"dtype": "F16", "shape": list(v.shape)} for k, v in converted.items()})
+        # the loader adds the latent statistics; the mask token, never read at inference, comes as zeros
+        self.assertEqual(problems, ["missing latents_mean", "missing latents_std"])
+        self.assertEqual(converted["decoder.mask_token"].shape, (1, 1, 1024))
+        # the published file is left as it is
+        published = {k: torch.empty(v["shape"], device="meta") for k, v in self.headers["minimax_h3_image_vae_fp16"].items()
+                     if k != "__metadata__"}
+        self.assertIs(convert_vae(published), published)
+
+    def test_wan2gp_vae_decodes_as_the_2d_convolution(self):
+        from forge_h3.native.h3_image import convert_vae
+        vae = toy_vae()
+        latent = torch.randn(1, 24, 1, 4, 6)
+        expected = vae.decode(latent)
+        state = {k: v.clone() for k, v in vae.state_dict().items()}
+        state["post_quant_conv.weight"] = state["post_quant_conv.weight"].unsqueeze(2)
+        other = toy_vae()
+        other.load_state_dict(convert_vae(state))
+        torch.testing.assert_close(other.decode(latent), expected)
 
     def test_ph3_vae_is_not_taken_for_the_image_vae(self):
         from forge_h3.native import h3_image, ph3

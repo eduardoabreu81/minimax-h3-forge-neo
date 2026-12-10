@@ -83,6 +83,20 @@ def is_vae(sd, prefix: str = "") -> bool:
             and tuple(embed.shape)[:1] == (DECODER_WIDTH,))
 
 
+def convert_vae(sd: dict, prefix: str = "") -> dict:
+    """Wan2GP's repack of the image VAE (DeepBeepMeep/MiniMax-H3 minimax_h3_image/minimax_h3_image_vae_fp16) keeps the
+    post-quant convolution as a 1x1x1 3D kernel: on the single frame it is the same 1x1 2D convolution. Its decoder has
+    no mask token, which inference never reads: a zero one keeps Forge from reporting it missing."""
+    key = f"{prefix}post_quant_conv.weight"
+    weight = sd.get(key)
+    if weight is None or weight.ndim != 5 or weight.shape[2] != 1:
+        return sd
+    sd = dict(sd)
+    sd[key] = weight.squeeze(2)
+    sd.setdefault(f"{prefix}decoder.mask_token", torch.zeros(1, 1, DECODER_WIDTH, dtype=weight.dtype))
+    return sd
+
+
 class H3ImageDecoder(ViT3DDecoder):
     """One frame per latent; the rope covers (height, width) on half of each head."""
 
