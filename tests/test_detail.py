@@ -469,6 +469,7 @@ class HiresAccordionTests(unittest.TestCase):
 
 
 class SizeTests(unittest.TestCase):
+    @unittest.skipIf(torch is None, "needs torch and comfy-kitchen")
     def test_the_4_mp_canvas(self):
         from forge_h3.native import h3_image
         self.assertEqual(h3_image.canvas_size(1024, 1024), (2048, 2048))
