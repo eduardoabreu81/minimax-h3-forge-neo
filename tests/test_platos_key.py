@@ -325,6 +325,15 @@ class SelectionTests(unittest.TestCase):
         with self.assertRaisesRegex(H3Error, "mixed"):
             resolve_components(dit, [donor, key, vae, self.vaes[1]])
 
+    def test_one_small_encoder_in_front_of_h3_video(self):
+        # the key and P-H3-Image's 4B both stand in for the 32B encoder (experimental): either one, never both
+        donor, key = self.file("qwen3.5_2b_bf16"), self.file("minimax_h3_32b_pk_lora_qwen3.5_2b")
+        ph3_te = self.file("p-h3-image_text_encoder_bf16")
+        self.assertIn("pk_lora_qwen3.5_2b", resolve_components(self.dit, [donor, key] + self.vaes).experimental)
+        self.assertEqual(resolve_components(self.dit, [ph3_te] + self.vaes).experimental, "P-H3-Image text encoder")
+        with self.assertRaisesRegex(H3Error, "Two text encoders"):
+            resolve_components(self.dit, [donor, key, ph3_te] + self.vaes)
+
     def test_both_files_and_one_text_encoder(self):
         donor, key = self.file("qwen3.5_9b_int8_convrot"), self.file("minimax_h3_32b_pk_lora_qwen3.5_9b")
         for modules in ([self.file("qwen3.5_2b_bf16")], [key]):

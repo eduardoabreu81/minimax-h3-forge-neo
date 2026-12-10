@@ -73,6 +73,12 @@ def settings():
                                              {"choices": list(integration.OUTPUT_SCALES)}, section=section)
                            .info("still images only: shrinks the decoded picture with an exact area filter, for less "
                                  "pixel-level grit; from 16 MP, 3/4 gives 9 MP, 2/3 gives 7 MP, 1/2 gives 4 MP"))
+    shared.opts.add_option(integration.SMALL_SIZE_SETTING,
+                           shared.OptionInfo(integration.SMALL_SIZE_CANVAS, "[H3] MiniMax-H3-Image below 4 MP", gr.Radio,
+                                             {"choices": list(integration.SMALL_SIZES)}, section=section)
+                           .info("MiniMax-H3-Image works from about 4 MP: a smaller Width x Height is generated at 4 MP "
+                                 "with the same proportions and shrunk to the size asked with an exact area filter (as "
+                                 "Wan2GP does), or generated as asked; the infotext records the size generated"))
     # the H3-Image LCM sampler's fresh-noise scale at its first and last noise step (native/lcm.py, aoleg's fork)
     from forge_h3.native import lcm
     low, high = lcm.S_NOISE_RANGE

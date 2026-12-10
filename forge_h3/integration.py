@@ -8,7 +8,7 @@ import json
 from fractions import Fraction
 from pathlib import Path
 
-from . import blank_reference, keyframes, references
+from . import blank_reference, detail, keyframes, references
 from . import upscale as upscale_module
 from .contracts import (
     AUDIO_SHIFT,
@@ -70,8 +70,6 @@ def module_paths(values):
 def validate_processing(p):
     if getattr(p, "n_iter", 1) != 1:
         raise H3Error("H3 currently supports Batch Count = 1. Frames determines video length.")
-    if getattr(p, "enable_hr", False) or getattr(p, "txt2img_upscale", False):
-        raise H3Error("Disable Hires. fix for H3 generation.")
     if getattr(p, "restore_faces", False):
         raise H3Error("Disable Restore faces for H3 generation.")
     if getattr(p, "image_mask", None) is not None:
@@ -98,6 +96,68 @@ def output_scale() -> tuple[str, Fraction]:
     from modules import shared
     label = str(getattr(shared.opts, OUTPUT_SCALE_SETTING, "1"))
     return (label, OUTPUT_SCALES[label]) if label in OUTPUT_SCALES else ("1", Fraction(1))
+
+
+SMALL_SIZE_SETTING = "h3_image_small_size"
+# what MiniMax-H3-Image does with a size below 4 MP (h3_image.MIN_RECOMMENDED_PIXELS): Wan2GP's 4 MP canvas, shrunk
+# back afterwards, or the size as asked
+SMALL_SIZE_CANVAS = "Generate at 4 MP and scale down to the requested size"
+SMALL_SIZE_AS_ASKED = "Generate at the requested size"
+SMALL_SIZES = (SMALL_SIZE_CANVAS, SMALL_SIZE_AS_ASKED)
+GENERATION_SIZE_INFOTEXT = "H3 Generation size"
+
+
+def small_size_choice() -> str:
+    """The [H3] MiniMax-H3-Image below 4 MP setting; the 4 MP canvas when it is unset or unknown."""
+    from modules import shared
+    value = getattr(shared.opts, SMALL_SIZE_SETTING, SMALL_SIZE_CANVAS)
+    return value if value in SMALL_SIZES else SMALL_SIZE_CANVAS
+
+
+def generation_sizes(p, request) -> tuple[tuple[int, int], tuple[int, int], tuple[int, int]]:
+    """(output, canvas, first) as (width, height): the size Forge returns (twice Width and Height with Regenerate 2K
+    Detail), the size it is generated at, and the size of the first pass (half the canvas with Regenerate 2K Detail,
+    else the canvas itself). MiniMax-H3-Image below 4 MP is generated on a 4 MP canvas of the same proportions when
+    Settings says so; with Regenerate 2K Detail its sides are multiples of 64, so the first pass stays on the 32 grid."""
+    from .native import h3_image
+    plan = getattr(p, "h3_detail", None)
+    output = (plan.width, plan.height) if plan is not None else (request.width, request.height)
+    canvas = output
+    if request.variant == H3_IMAGE and small_size_choice() == SMALL_SIZE_CANVAS:
+        multiple = h3_image.CANVAS_MULTIPLE * (detail.SCALE if plan is not None else 1)
+        canvas = h3_image.canvas_size(*output, multiple=multiple)
+    first = (canvas[0] // detail.SCALE, canvas[1] // detail.SCALE) if plan is not None else canvas
+    return output, canvas, first
+
+
+def lora_folders() -> list[str]:
+    """Forge's LoRA folders (models/Lora and any --lora-dirs)."""
+    from modules import shared
+    options = shared.cmd_opts
+    return [folder for folder in [getattr(options, "lora_dir", None), *(getattr(options, "lora_dirs", None) or [])]
+            if folder]
+
+
+def detail_plan(p, variant):
+    """Hires. fix on a txt2img request: the Regenerate 2K Detail plan (detail.py), with the LoRA and the latent
+    upscaler found first; an H3Error says what to change. None with Hires. fix off."""
+    from modules import shared
+    plan = detail.plan(p, variant, tuple(getattr(shared, "latent_upscale_modes", None) or ()),
+                       bool(getattr(shared.opts, "use_old_hires_fix_width_height", False)))
+    if plan is None:
+        return None
+    lora = detail.find_lora(lora_folders())
+    if lora is None:
+        raise detail.missing_lora()
+    p.h3_detail_files = (lora, detail.upscaler_path())
+    if not getattr(p, "hr_second_pass_steps", 0):
+        p.hr_second_pass_steps = plan.steps
+    if getattr(p, "hr_sampler_name", None) in (None, "", "Use same sampler"):
+        # Wan2GP's phase 2 runs Euler whatever phase 1 used (H3_PHASE_2_SAMPLE_SOLVER)
+        p.hr_sampler_name = detail.PHASE_2_SAMPLER
+    for line in detail.notes(p, plan, variant):
+        print(f"[MiniMax H3] {line}")
+    return plan
 
 
 CONTROL_DEFAULTS = {"strength": 1.0, "start": 0.0, "end": 1.0}
@@ -292,7 +352,9 @@ def _before_process(p, output, include_audio, audio_shift, ref_audios=(), ref_vi
     p.h3_references = []
     p.h3_reference_audios = []
     p.h3_reference_videos = []
+    p.h3_reference_images = []
     p.h3_guide = None
+    p.h3_detail = p.h3_detail_files = p.h3_draft = None
     info = select_h3(p)
     if info is None:
         return
@@ -320,6 +382,9 @@ def _before_process(p, output, include_audio, audio_shift, ref_audios=(), ref_vi
         if any(ref_audios or ()) or any(ref_videos or ()) or any(ref_media or ()):
             raise H3Error(f"{name} takes pictures only: remove the reference audio and videos.")
         mode = "fl2va"
+    elif getattr(p, "enable_hr", False) or getattr(p, "txt2img_upscale", False):
+        raise H3Error("Disable Hires. fix for MiniMax H3: Hires. fix runs Regenerate 2K Detail with the image models "
+                      "(P-H3-Image, MiniMax-H3-Image) only.")
     if not still and script_selected(p):
         # each script run is a plain Forge generation that passes the checks above (aoleg's fork, 0.12.2); with video
         # the MP4 and its soundtrack are written per run, a combination not validated yet
@@ -353,8 +418,11 @@ def _before_process(p, output, include_audio, audio_shift, ref_audios=(), ref_vi
         from .native import h3_image
         refs = [h3_image.reference_picture(image) for image in references.collect(p, is_img2img, limit)]
     elif mode == "ref2va":
-        # the original pictures (img2img input first), each scaled to the clip's area on its own
-        refs = [references.prepare(image, p.width, p.height) for image in references.collect(p, is_img2img, limit)]
+        # the original pictures (img2img input first), each scaled to the clip's area on its own; P-H3-Image keeps
+        # them to scale them again for the larger pass of Regenerate 2K Detail
+        images = references.collect(p, is_img2img, limit)
+        refs = [references.prepare(image, p.width, p.height) for image in images]
+        p.h3_reference_images = images if variant == PH3_IMAGE else []
     else:
         last = keyframes.last_frame(p, p.width, p.height)
     request = GenerationRequest(width=p.width, height=p.height, frames=p.batch_size, output=output, include_audio=include_audio,
@@ -394,6 +462,8 @@ def _before_process(p, output, include_audio, audio_shift, ref_audios=(), ref_vi
             upscale_module.find(upscale["upscaler"])
             p.h3_upscale = upscale
     p.h3_soundtrack_choice = soundtrack if p.h3_soundtrack is not None else None
+    if image_model and not is_img2img:
+        p.h3_detail = detail_plan(p, variant)
     p.h3_request = request
     p.h3_last_frame = last
     p.h3_references = refs
@@ -451,6 +521,11 @@ def process(p, blank=False, blank_from=blank_reference.DEFAULT_START, blank_to=b
         raise H3Error("Forge did not load the H3 model. Check the VAE / Text Encoder selection and the console.")
     from modules import shared
 
+    from .native import lora_keys
+
+    # Forge loads this generation's LoRAs after the scripts' process(): diffusers-named ones (Wan2GP's pDMD) need the
+    # H3 names in its key map, and its LoRA module may have been imported after the extension
+    lora_keys.install()
     engine = p.sd_model
     last = getattr(p, "h3_last_frame", None)
     refs = getattr(p, "h3_references", [])
@@ -500,6 +575,9 @@ def process(p, blank=False, blank_from=blank_reference.DEFAULT_START, blank_to=b
         _use_ph3_sampling(p)
     elif request.variant == H3_IMAGE:
         _use_h3_image_sampling(p, engine)
+    if getattr(p, "h3_experimental", ""):
+        # a pairing the models were not released with (models.Components.experimental), with any variant
+        p.extra_generation_params["H3 Experimental"] = p.h3_experimental
     p.extra_generation_params.update({"H3 Mode": "Ref2VA"} if request.mode == "ref2va" else {})
     p.extra_generation_params.update({"H3 References": request.references} if request.references else {})
     p.extra_generation_params.update({"H3 Reference videos": request.reference_videos} if request.reference_videos else {})
@@ -524,6 +602,14 @@ def process(p, blank=False, blank_from=blank_reference.DEFAULT_START, blank_to=b
         p.extra_generation_params["H3 Audio shift"] = request.audio_shift
     if getattr(p, "h3_upscale", None):
         p.extra_generation_params.update({"H3 Upscaler": p.h3_upscale["upscaler"], "H3 Upscale by": p.h3_upscale["scale"]})
+    plan = getattr(p, "h3_detail", None)
+    if plan is not None:
+        # Forge records the Hires. fix fields themselves (Hires upscale, steps, Denoising strength...)
+        p.extra_generation_params[detail.INFOTEXT] = plan.label()
+    if request.variant == H3_IMAGE:
+        _, canvas, first = generation_sizes(p, request)
+        size = f"{canvas[0]}x{canvas[1]}"
+        p.extra_generation_params[GENERATION_SIZE_INFOTEXT] = size if plan is None else f"{first[0]}x{first[1]}, {size}"
 
 
 def _use_ph3_sampling(p):
@@ -560,8 +646,6 @@ def _use_h3_image_sampling(p, engine):
     scheduler = getattr(p, "scheduler", None)
     schedule = schedules.find(scheduler)
     p.extra_generation_params["H3 Variant"] = "MiniMax-H3-Image"
-    if getattr(p, "h3_experimental", ""):
-        p.extra_generation_params["H3 Experimental"] = p.h3_experimental
     advice = []
     if schedule is None and getattr(p, "sampler_name", "") in ("Euler", "Heun"):
         advice.append(f"the H3-Image LCM sampler on this schedule, or an H3-Image schedule with {p.sampler_name} "
@@ -572,9 +656,14 @@ def _use_h3_image_sampling(p, engine):
     name = schedule[1] if schedule is not None else scheduler
     note = f"; it is made for {', '.join(advice)}" if advice else ""
     print(f"[MiniMax H3] MiniMax-H3-Image samples on the {name} schedule with no shift{note}")
-    size = h3_image.size_advice(p.width, p.height)
-    if size:
-        print(f"[MiniMax H3] {size}")
+    output, canvas, _ = generation_sizes(p, p.h3_request)
+    if canvas != output:
+        print(f"[MiniMax H3] {output[0]}x{output[1]} is below 4 MP: generating at {canvas[0]}x{canvas[1]} and scaling "
+              "down with an exact area filter (Settings > MiniMax H3)")
+    else:
+        size = h3_image.size_advice(*output)
+        if size:
+            print(f"[MiniMax H3] {size}")
 
 
 def before_sampling(p, noise):
@@ -590,13 +679,30 @@ def before_sampling(p, noise):
                         "and check the console for an earlier error.")
         set_pending_error(error)
         raise error
-    shape = p.sd_model.prepare(request.frames, request.width, request.height, int(p.seeds[0]))
+    engine = p.sd_model
+    plan = getattr(p, "h3_detail", None)
+    # Regenerate 2K Detail: Forge's hires pass is the detail pass, the first pass composes at half the size
+    detail_pass = plan is not None and bool(getattr(p, "is_hr_pass", False))
+    output, canvas, first = generation_sizes(p, request)
+    width, height = canvas if detail_pass else first
+    # the size Forge expects back from this pass
+    expected = output if plan is None or detail_pass else (request.width, request.height)
+    draft = _upscaled_draft(p, width, height) if detail_pass else None
+    if detail_pass:
+        _detail_references(p, request, width, height)
+    engine.set_output_size(None if (width, height) == expected else expected)
+    shape = engine.prepare(request.frames, width, height, int(p.seeds[0]))
+    if detail_pass:
+        _start_detail_pass(p, plan, draft)
+    elif plan is not None:
+        _keep_draft(p)
     _set_sparse_attention(p)
     _add_control(p)
     if request.output == "Still image":
         _reserve_still(p)
     else:
         _reserve_references(p)
+    _use_pdmd(p, request)
     _note_pdd(p)
     # Forge made p.rng for an image latent; the samplers that add noise on the way (ancestral, SDE, res_multistep)
     # draw from it too, so it has to give the packed shape
@@ -607,6 +713,106 @@ def before_sampling(p, noise):
         # img2img samples from init_latent at full denoise; the packed start is pure noise
         p.init_latent = torch.zeros_like(p.modified_noise)
     patches.begin_sampling()
+
+
+PDMD_SAMPLERS = ("Euler", "LCM", "H3-Image LCM")
+
+
+def _use_pdmd(p, request):
+    """Wan2GP's pDMD LoRA on MiniMax-H3-Image or P-H3-Image (native/pdmd.py): away from the model's native step count
+    (6 and 8) the steps follow the schedule the LoRA is trained on, flow shift 12 whatever the Schedule type, as
+    Wan2GP samples it; on MiniMax-H3-Image each step weighs the output heads by the share of their interval it
+    covers. Known only now: Forge loads the LoRAs after the scripts' process()."""
+    from .native import pdmd
+    engine = p.sd_model
+    measure = getattr(engine, "pdmd_strength", None)
+    if request.variant not in STILL_VARIANTS or measure is None:
+        return
+    strength = measure()
+    if strength <= 0.0:
+        return
+    if request.variant == H3_IMAGE:
+        engine.generation.head_overlap = True
+    steps = int(getattr(p, "steps", 0) or 0)
+    native = pdmd.NATIVE_STEPS[request.variant]
+    label = VARIANT_LABELS[request.variant]
+    if steps == native:
+        p.extra_generation_params[pdmd.INFOTEXT] = "native schedule"
+        print(f"[MiniMax H3] pDMD LoRA at {native} steps: {label} keeps its own schedule (2 or 4 steps use the LoRA's)")
+        return
+    p.sampler_noise_scheduler_override = pdmd.sigmas
+    p.extra_generation_params[pdmd.INFOTEXT] = f"flow shift {pdmd.SHIFT:g}"
+    p.extra_generation_params["H3 Sigmas"] = "pDMD"
+    advice = []
+    if strength != 1.0:
+        advice.append("LoRA weight 1")
+    if getattr(p, "sampler_name", "Euler") not in PDMD_SAMPLERS:
+        # Wan2GP offers Euler (its profiles' default) and an LCM that noises each step afresh
+        advice.append("the Euler or an LCM sampler")
+    if getattr(p, "cfg_scale", 1.0) != 1.0:
+        advice.append("CFG 1")
+    note = f"; it is made for {', '.join(advice)}" if advice else ""
+    print(f"[MiniMax H3] pDMD LoRA: {label} samples {steps} steps on the LoRA's schedule, flow shift {pdmd.SHIFT:g} "
+          f"(Schedule type is not used){note}")
+
+
+def _keep_draft(p):
+    """The first pass of Regenerate 2K Detail: its sampler's result is kept for the detail pass, which Forge only hands a
+    resized copy of it (a Latent upscale of the packed latent, meaningless for H3)."""
+    sampler = getattr(p, "sampler", None)
+    if sampler is None:
+        return
+    original = sampler.sample
+
+    def sample(*args, **kwargs):
+        sampler.sample = original
+        samples = original(*args, **kwargs)
+        p.h3_draft = samples.detach()
+        return samples
+
+    sampler.sample = sample
+
+
+def _upscaled_draft(p, width, height):
+    """The first pass's video latent doubled by the latent upscaler, with its audio rows (empty, or a still's two)."""
+    generation = getattr(p.sd_model, "generation", None)
+    draft = getattr(p, "h3_draft", None)
+    if draft is None or generation is None:
+        raise H3Error("Regenerate 2K Detail: the first pass's latent did not reach the detail pass. Check the console "
+                      "for an earlier error.")
+    video, audio = generation.shapes.unpack(draft[:1].float().cpu())
+    _, upscaler = p.h3_detail_files
+    return detail.upscale_latent(video, height // 16, width // 16, upscaler), audio
+
+
+def _detail_references(p, request, width, height):
+    """P-H3-Image encodes an edit's pictures at the generated area: the detail pass takes them at its own, as Wan2GP's
+    phase 2 does. MiniMax-H3-Image sizes them whatever the output, and a text-to-image request has none."""
+    images = getattr(p, "h3_reference_images", None)
+    if request.mode != "ref2va" or not images:
+        return
+    p.sd_model.set_references([references.prepare(image, width, height) for image in images])
+
+
+def _start_detail_pass(p, plan, draft):
+    """The detail pass on Forge's hires pass: the Regenerate 2K LoRA on this pass's UNet, the detail sigmas in place of
+    the schedule, and the upscaled latent in place of the one Forge resized."""
+    engine = p.sd_model
+    video, audio = draft
+    packed = engine.generation.shapes.pack(video, audio.to(video.dtype))
+    lora, _ = p.h3_detail_files
+    detail.apply_lora(engine, lora)
+    p.sampler_noise_scheduler_override = detail.schedule(plan)
+    sampler = p.sampler
+    original = sampler.sample_img2img
+
+    def sample_img2img(p_, x, noise, *args, **kwargs):
+        sampler.sample_img2img = original
+        return original(p_, packed.to(device=noise.device, dtype=noise.dtype), noise, *args, **kwargs)
+
+    sampler.sample_img2img = sample_img2img
+    print(f"[MiniMax H3] Regenerate 2K Detail pass: {plan.width}x{plan.height}, sigmas "
+          f"{', '.join(f'{s:.4g}' for s in plan.sigmas)}")
 
 
 def _note_pdd(p):
@@ -731,6 +937,7 @@ def postprocess(p, processed):
         return
     from .native import patches
     patches.end_sampling()
+    p.h3_draft = None
     engine = p.sd_model
     generation = getattr(engine, "generation", None)
     from modules import shared

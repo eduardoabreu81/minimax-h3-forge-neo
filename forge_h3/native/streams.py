@@ -82,5 +82,8 @@ class Generation:
     sparse: object | None = None
     # the Fun ControlNet runs of this request (fun_control.ControlRun), when the H3 panel's Control has a model and a video
     controls: list = field(default_factory=list)
+    # MiniMax-H3-Image with the pDMD LoRA: each step weighs the output heads by the share of their grid interval it
+    # covers (dit.overlap_plan), as Wan2GP samples it; off, the heads between the grid points nearest the step's ends
+    head_overlap: bool = False
     frames: torch.Tensor | None = None    # [T, 3, H, W] float in [0, 1], after decoding
     waveform: torch.Tensor | None = None  # [2, samples] float in [-1, 1], after decoding

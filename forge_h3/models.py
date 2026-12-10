@@ -36,6 +36,36 @@ PH3_DECODER_OUT = 3 * 16 * 16
 # MiniMaxAI's MiniMax-H3-Image: H3's DiT without the audio stream (ModelInfo.variant "image"), H3's text encoder, and an
 # image VAE with a single-frame decoder half as wide as P-H3-Image's (16 heads of 64)
 H3I_DECODER_WIDTH = 1024
+# the decoder q / k / v row orders a VAE file may declare in its metadata (native/vae.py QKV_LAYOUTS; this module stays
+# free of torch)
+QKV_LAYOUT_KEY = "qkv_layout"
+QKV_LAYOUTS = ("interleaved", "grouped")
+
+# The DiT's fused attention projections (blocks and token refiner, attn.qkv_proj): the extension reads their rows
+# grouped (q/k/v, heads, head_dim), as Comfy-Org's and Kijai's files store them. WanGP's unquantized DiTs
+# (DeepBeepMeep/MiniMax-H3 *_bf16) keep MiniMax's head-interleaved rows (heads, q/k/v, head_dim), with the same keys,
+# shapes and dtypes: only their metadata tells them apart. Every WanGP DiT names its source checkpoint (repo_id) or
+# declares qkv_layout; Comfy-Org's carry no metadata or a "config". A quantized DiT is grouped whatever it declares
+# (WanGP's _qkv_layout; its Viggle int8 file declares "interleaved" for the bf16 source and is grouped).
+WAN2GP_DIT_METADATA = "repo_id"
+DIT_QUANT_METADATA = ("quantization_format", "_quantization_metadata")
+DIT_QUANT_SUFFIXES = (".comfy_quant", ".weight_scale", ".weight_s_rel", ".scale_weight", ".weight_scale_2")
+
+
+def dit_qkv_layout(metadata, keys) -> str:
+    """The row order of a DiT file's fused qkv projections, from its safetensors metadata and tensor names alone:
+    "interleaved" for WanGP's unquantized repacks, "grouped" for everything else. ValueError on a declared layout
+    that is neither."""
+    metadata = metadata or {}
+    if any(metadata.get(k) for k in DIT_QUANT_METADATA) or any(k.endswith(DIT_QUANT_SUFFIXES) for k in keys):
+        return "grouped"
+    declared = metadata.get(QKV_LAYOUT_KEY)
+    if declared is not None:
+        if declared not in QKV_LAYOUTS:
+            raise ValueError(f"the diffusion model declares qkv_layout {declared!r}, which Forge Neo cannot read "
+                             f"(expected one of {', '.join(QKV_LAYOUTS)}).")
+        return declared
+    return "interleaved" if metadata.get(WAN2GP_DIT_METADATA) else "grouped"
 
 
 def _unique_pairs(pairs):
@@ -193,6 +223,9 @@ def _decoder_role(header, keys):
 
 def _role(keys):
     clean = {k.removeprefix("model.diffusion_model.") for k in keys}
+    if "pdd_heads.video_out.weight" in clean:
+        # Wan2GP's MiniMax-H3-Image layout, converted on load (native/detect.official_heads)
+        clean.add("final_layer.video_out.weight")
     if {"video_patch_proj.weight", "audio_patch_proj.weight",
             "final_layer.video_out.weight", "final_layer.audio_out.weight"} <= clean:
         return "dit"
@@ -318,6 +351,16 @@ def inspect_model(path):
     variant = "fast" if fast else "standard"
     if role == "video_vae" and any(k.endswith(".comfy_quant") for k in keys):
         variant = "quantized"
+    layout = header.get("__metadata__", {}).get(QKV_LAYOUT_KEY, QKV_LAYOUTS[0])
+    if role in ("video_vae", "ph3_vae", "h3i_vae") and layout not in QKV_LAYOUTS:
+        # WanGP's qkv_split VAEs are "grouped", which the loader puts back in order (native/vae.py)
+        raise H3Error(f"{path.name} stores its decoder q / k / v rows as {layout!r}, which Forge Neo cannot read: select "
+                      "the same VAE without qkv_split in its name.")
+    if role == "dit" and suffix != ".gguf":
+        try:
+            dit_qkv_layout(header.get("__metadata__"), keys)
+        except ValueError as exc:
+            raise H3Error(f"{path.name}: {exc}") from None
     if role == "dit" and not any(k.removeprefix("model.diffusion_model.").startswith("audio_patch_proj.") for k in keys):
         variant = "image"
     if suffix == ".gguf":
@@ -328,6 +371,8 @@ def inspect_model(path):
 @dataclass(frozen=True)
 class Components:
     dit: ModelInfo
+    # H3's Qwen3-VL 32B, P-H3-Image's 4B (in front of any H3 DiT: experimental with the video and image checkpoints) or
+    # a Qwen 3.5 with its Plato's Key
     text_encoder: ModelInfo
     video_vae: ModelInfo
     # None for P-H3-Image and MiniMax-H3-Image, which have no audio VAE
@@ -382,15 +427,34 @@ def resolve_components(dit_path, module_paths):
     decoder = _steppe_decoder(resolved)
     if dit.variant == "image" or "h3i_vae" in resolved:
         return _h3_image_components(resolved, " + ".join(p for p in (platos_key, decoder) if p))
-    if any(role.startswith("ph3_") for role in resolved):
+    if "ph3_vae" in resolved:
         return _ph3_components(resolved, platos_key)
     if not platos_key and "text_encoder" in resolved and resolved["text_encoder"].quantization == "nvfp4":
         # Forge Neo loads it without a warning, but the conditioning comes out wrong (a prompt for a bird gave a dog)
         raise H3Error("The NVFP4 AWQ text encoder does not encode prompts correctly in Forge Neo yet. Select qwen3vl_32b_minimax_h3_int8_convrot or the bf16 text encoder.")
+    experimental = _ph3_text_encoder(resolved) or platos_key
     for role in ("text_encoder", "video_vae", "audio_vae"):
         if role not in resolved:
             raise H3Error(f"Select the H3 {ROLE_LABELS[role]} in Forge's VAE / Text Encoder field.")
-    return Components(**resolved, experimental=platos_key)
+    return Components(**resolved, experimental=experimental)
+
+
+def _ph3_text_encoder(resolved) -> str:
+    """P-H3-Image's text encoder in front of an H3 video checkpoint (experimental, Wan2GP's "Distilled Qwen3-VL-4B"
+    text encoder choice for every H3 model): Pruna distilled the Qwen3-VL 4B with its text connector to give the 32B
+    encoder's conditioning, so the DiT reads it with H3's own presentation, and H3's video and audio VAEs stay. The
+    experiment in words, or "" without it. A Plato's Key next to it was refused by _platos_key."""
+    encoder = resolved.pop("ph3_text_encoder", None)
+    if encoder is None:
+        return ""
+    if "text_encoder" in resolved:
+        raise H3Error("Two text encoders are selected: keep H3's Qwen3-VL 32B or P-H3-Image's 4B, not both.")
+    if "video_vae" not in resolved and "audio_vae" not in resolved:
+        raise H3Error("Select the P-H3-Image VAE in Forge's VAE / Text Encoder field for P-H3-Image stills, or H3's "
+                      "video VAE and audio VAE to run MiniMax H3 video with the P-H3-Image text encoder "
+                      "(experimental).")
+    resolved["text_encoder"] = encoder
+    return "P-H3-Image text encoder"
 
 
 def _platos_key(resolved) -> str:

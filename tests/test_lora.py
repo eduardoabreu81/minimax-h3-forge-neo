@@ -109,6 +109,17 @@ class LowRankTests(unittest.TestCase):
         self.assertTrue(torch.equal(merged, low_rank))
         self.assertEqual((first.int8_calls, second.int8_calls), (0, 0))
 
+    def test_a_lora_made_for_another_shape_stays_on_forges_path(self):
+        # an adaLN LoRA of the other H3 build (pruned or full) reads another input width: no low-rank matmul for it
+        first, second = self.model[0], self.model[2]
+        first.weight_function = [self.lora(48, 8)]
+        second.weight_function = [self.lora(16, 48)]
+        from forge_h3.native import lora
+        with lora.low_rank(self.model) as moved:
+            self.assertEqual(moved, 1)
+            self.assertEqual(first.weight_function[0].patch[0][1].weights[1].shape[1], 8)
+        self.assertFalse(isinstance(first.__dict__.get("forward"), lora.LowRankForward))
+
     def test_a_new_lora_set_or_none_is_picked_up(self):
         from forge_h3.native import lora
         first = self.model[0]
@@ -175,7 +186,7 @@ class LowRankTests(unittest.TestCase):
 
     def test_an_offloaded_layer_does_not_keep_its_lora_on_the_gpu(self):
         from forge_h3.native import lora
-        terms = [(torch.randn(4, 32), torch.randn(8, 4), 1.0)]
+        terms = [(torch.randn(4, 32), torch.randn(8, 4), 1.0, None)]
         offloaded = types.SimpleNamespace(forward=lambda x: torch.zeros(x.shape[0], 8),
                                           weight=types.SimpleNamespace(device=torch.device("meta")))
         hook = lora.LowRankForward(offloaded)

@@ -237,10 +237,12 @@ class FinalLayer(nn.Module):
         if audio_dim is not None:
             self.audio_out = nn.Linear(hidden, audio_dim * pdd_steps, bias=True, dtype=torch.float32, device=device)
 
-    def forward(self, x, t_emb, video_seg, audio_seg, sigma, sample_sigmas, shifts, grid=None):
+    def forward(self, x, t_emb, video_seg, audio_seg, sigma, sample_sigmas, shifts, grid=None, overlap=False):
         # video_seg / audio_seg: (start, stop, row) of the target streams, where row is a mod-row index or a per-token
         # blend; audio_seg is None for MiniMax-H3-Image, which returns the video output alone. grid: the sigma grid a
-        # PDD checkpoint's heads were distilled on (MiniMax-H3-Image), None for the shifted uniform grid of the Acc LoRAs
+        # PDD checkpoint's heads were distilled on (MiniMax-H3-Image), None for the shifted uniform grid of the Acc LoRAs.
+        # overlap: a step on the grid weighs each head by the share of its interval the step covers (Wan2GP's head
+        # plans, for the pDMD LoRA's schedule) rather than taking the heads between the grid points nearest its ends
         shift, scale = self.adaln_proj(t_emb)
 
         def mod(seg):
@@ -262,9 +264,14 @@ class FinalLayer(nn.Module):
             raise ValueError("MiniMax H3 PDD heads need the sampler's sigma schedule")
         sigma_start, sigma_next = pdd_step(sigma, sample_sigmas)
         if grid is not None:
-            # the checkpoint's own grid (ComfyUI MiniMaxH3ImageModel): the nearest grid points of the step's two sigmas
             if len(grid) != n + 1:
                 raise ValueError(f"MiniMax H3: {n} PDD heads need a grid of {n + 1} sigmas, not {len(grid)}")
+            plan = overlap_plan(grid, sigma_start, sigma_next) if overlap else None
+            if plan is not None:
+                start, stop, w = plan
+                h = mod(video_seg)
+                return _blend_heads(self.video_out, h, n, start, stop, w.to(h))
+            # the checkpoint's own grid (ComfyUI MiniMaxH3ImageModel): the nearest grid points of the step's two sigmas
             start, stop = (min(range(n + 1), key=lambda k: abs(grid[k] - s)) for s in (sigma_start, sigma_next))
             start = min(start, n - 1)
             stop = max(stop, start + 1)
@@ -274,6 +281,21 @@ class FinalLayer(nn.Module):
         stop = max(stop, start + 1)
         return (_pdd_head(self.video_out, mod(video_seg), n, start, stop, shifts[0]),
                 _pdd_head(self.audio_out, mod(audio_seg), n, start, stop, shifts[1]))
+
+
+def overlap_plan(grid, high, low):
+    """(start, stop, weights) of the heads of a step from sigma high down to low on a head grid (decreasing, n + 1
+    sigmas for n heads): each head the step overlaps, weighted by the length of the overlap, the weights summing to
+    1 (Wan2GP h3_image_head_plans). On the grid itself a step takes its one head; a step of the pDMD LoRA's schedule,
+    from 1 to 0.923 say, takes all of the first interval and part of the second. None when it overlaps no interval."""
+    high, low = float(high), float(low)
+    overlaps = [max(0.0, min(float(grid[k]), high) - max(float(grid[k + 1]), low)) for k in range(len(grid) - 1)]
+    used = [k for k, length in enumerate(overlaps) if length > 0.0]
+    if not used:
+        return None
+    start, stop = used[0], used[-1] + 1
+    total = sum(overlaps[start:stop])
+    return start, stop, torch.tensor([length / total for length in overlaps[start:stop]], dtype=torch.float64)
 
 
 def bank_size(patches, out_dim):

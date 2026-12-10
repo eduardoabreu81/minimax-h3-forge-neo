@@ -2,8 +2,9 @@
 rules, the DiT without the audio stream and its PDD heads on the checkpoint's own grid, the image VAE, the prompt
 labels, the preset, the panel and a still through Forge's order on CPU.
 
-The fixture holds only tensor names, dtypes, shapes and metadata of Comfy-Org/MiniMax-H3-Image's files and of the
-original MiniMaxAI VAE (no weights); H3's text encoder comes from h3_headers.json.gz.
+The fixture holds only tensor names, dtypes, shapes and metadata of Comfy-Org/MiniMax-H3-Image's files, of Wan2GP's
+repacks (DeepBeepMeep/MiniMax-H3) and of the original MiniMaxAI VAE (no weights); H3's text encoder comes from
+h3_headers.json.gz.
 """
 
 import contextlib
@@ -46,6 +47,8 @@ from forge_h3.models import (
 
 FIXTURES = Path(__file__).with_name("fixtures")
 H3I_DIT = ("minimax_h3_image_pruned_bf16", "minimax_h3_image_pruned_int8_convrot", "minimax_h3_image_pruned_w4a8")
+# Wan2GP's repacks: the PDD heads whole, on their own axis (native/detect.official_heads)
+WAN2GP_DIT = ("MiniMax-H3-Image-pruned_rank8_int8_convrot", "MiniMax-H3-Image_int8_convrot")
 H3I_VAE = ("minimax_h3_image_vae_fp16", "minimax_h3_image_original_vae")
 H3_TE = "qwen3vl_32b_minimax_h3_int8_convrot"
 GRID = (1.0, 0.9675236940383911, 0.8875485062599182, 0.75, 0.5327739119529724, 0.23200887441635132, 0.0)
@@ -84,7 +87,7 @@ class Files:
 
 class ComponentTests(Files, unittest.TestCase):
     def test_published_files_get_their_roles(self):
-        for name in H3I_DIT:
+        for name in H3I_DIT + WAN2GP_DIT:
             item = inspect_model(self.file(name))
             self.assertEqual((item.role, item.variant), ("dit", "image"), name)
         for name in H3I_VAE:
@@ -95,7 +98,7 @@ class ComponentTests(Files, unittest.TestCase):
         self.assertEqual((h3.role, h3.variant), ("dit", "standard"))
 
     def test_components_take_h3s_text_encoder_and_no_audio_vae(self):
-        for dit in H3I_DIT:
+        for dit in H3I_DIT + WAN2GP_DIT:
             components = resolve_components(self.file(dit), [self.file(H3_TE), self.file("minimax_h3_image_vae_fp16")])
             self.assertEqual((components.variant, components.mode, components.audio_vae), (H3_IMAGE, "fl2va", None))
             self.assertEqual([m.role for m in components.models], ["dit", "text_encoder", "h3i_vae"])
@@ -245,6 +248,42 @@ class NativeTests(unittest.TestCase):
                 self.assertIsNone(model.audio_patch_proj)
                 self.assertIsNone(model.final_layer.audio_out)
                 self.assertEqual(self.problems(model, header), [])
+
+    def test_wan2gp_files_load_in_the_official_layout(self):
+        from forge_h3.native.detect import detect
+        from forge_h3.native.transformer import MiniMaxH3Model
+        for name in WAN2GP_DIT:
+            with self.subTest(name):
+                header = dict(self.headers[name])
+                config = detect(header)
+                self.assertEqual((config["audio_latents_dim"], config["latents_dim"], config["pdd_steps"]), (None, 24, 6))
+                self.assertEqual(tuple(config["pdd_sigmas"]), GRID)
+                self.assertNotIn("pdd_heads.video_out.weight", header)
+                self.assertEqual(header["final_layer.video_out.weight"]["shape"], [576, 5376])
+                self.assertEqual(header["final_layer.video_out.bias"]["shape"], [576])
+                with torch.device("meta"):
+                    model = MiniMaxH3Model(**config)
+                self.assertEqual(self.problems(model, header), [])
+
+    def test_wan2gp_heads_become_head_zero_and_offsets(self):
+        # Wan2GP keeps every head whole; the official bank is head 0 and the later heads' offsets from it
+        from forge_h3.native.detect import official_heads
+        torch.manual_seed(0)
+        whole, bias = torch.randn(6, 96, 32), torch.randn(6, 96)
+        state = {"model.diffusion_model.pdd_heads.video_out.weight": whole,
+                 "model.diffusion_model.pdd_heads.video_out.bias": bias}
+        self.assertTrue(official_heads(state, "model.diffusion_model."))
+        self.assertEqual(sorted(state), ["model.diffusion_model.final_layer.video_out.bias",
+                                         "model.diffusion_model.final_layer.video_out.weight"])
+        weight = state["model.diffusion_model.final_layer.video_out.weight"].reshape(6, 96, 32)
+        offsets = state["model.diffusion_model.final_layer.video_out.bias"].reshape(6, 96)
+        torch.testing.assert_close(weight[0], whole[0])
+        torch.testing.assert_close(offsets[0], bias[0])
+        for k in range(1, 6):
+            torch.testing.assert_close(weight[0] + weight[k], whole[k])
+            torch.testing.assert_close(offsets[0] + offsets[k], bias[k])
+        # an official file is left as it is
+        self.assertFalse(official_heads(state, "model.diffusion_model."))
 
     def test_h3_detection_is_unchanged(self):
         from test_native import headers
@@ -494,6 +533,8 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(self.variant(image_dit, te, self.image_vae, None), H3_IMAGE)
         self.assertEqual(self.variant(h3_dit, te, object(), object()), H3)
         self.assertEqual(self.variant(h3_dit, connector, object(), None), PH3_IMAGE)
+        # and in front of H3 video with H3's VAEs (experimental, Wan2GP's Distilled Qwen3-VL-4B)
+        self.assertEqual(self.variant(h3_dit, connector, object(), object()), H3)
         # P-H3-Image's text encoder in front of MiniMax-H3-Image, the experiment from aoleg's fork
         self.assertEqual(self.variant(image_dit, connector, self.image_vae, None), H3_IMAGE)
         # and P-H3-Image's VAE (aoleg's fork, 0.11.1)
@@ -526,6 +567,8 @@ class H3ImageFlowTests(unittest.TestCase):
                             tensors(sources["minimax_h3_image_pruned_int8_convrot"]), metadata)]
         files += [checkpoint(root / f"{name}.safetensors", tensors(sources[name])) for name in (H3_TE, "minimax_h3_image_vae_fp16")]
         stubs = {**forge_stubs.engine_modules(), **forge_modules(root, files)}
+        # the toy sizes here are far below 4 MP: generate them as asked, not on the 4 MP canvas (SizeTests cover that)
+        stubs["modules.shared"].opts.h3_image_small_size = integration.SMALL_SIZE_AS_ASKED
         self.enterContext(patch.dict(sys.modules, stubs))
         for name in ("forge_h3.native.engine", "forge_h3.native.model", "forge_h3.native.text_engine",
                      "forge_h3.native.presets", "forge_h3.native.sampling"):

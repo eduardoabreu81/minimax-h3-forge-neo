@@ -27,6 +27,7 @@ from . import (
     ph3,
     platos_key,
     release,
+    sol_vae,
     steppe,
     taeh3,
     vae,
@@ -114,6 +115,33 @@ def _hook_detection() -> None:
     detection.detect_unet_config = detect_unet_config
 
 
+def _hook_unet_loader() -> None:
+    # WanGP's unquantized DiTs keep MiniMax's head-interleaved qkv rows (models.dit_qkv_layout): only the file's
+    # metadata tells them from Comfy-Org's, and the detection hook does not get it, so the rows are regrouped here, on
+    # the state dict Forge just read with its metadata and path
+    original = getattr(loader, "_load_unet", None)
+    if original is None:
+        logger.warning("[MiniMax H3] this Forge Neo has no backend.loader._load_unet: WanGP's bf16 diffusion models "
+                       "would load with their attention rows out of order; use Comfy-Org's or an int8 file")
+        return
+
+    @functools.wraps(original)
+    def _load_unet(path, *args, **kwargs):
+        sd, metadata, guess = original(path, *args, **kwargs)
+        if isinstance(guess, model.MiniMaxH3) and str(path).lower().endswith((".safetensors", ".sft")):
+            from ..models import dit_qkv_layout, read_header
+            if metadata is None:
+                metadata = read_header(path).get("__metadata__", {})
+            if dit_qkv_layout(metadata, sd.keys()) == "interleaved":
+                from .detect import grouped_qkv
+                count = grouped_qkv(sd)
+                print(f"[MiniMax H3] {os.path.basename(str(path))}: {count} attention projections from WanGP's "
+                      "head-interleaved rows to the grouped ones")
+        return sd, metadata, guess
+
+    loader._load_unet = _load_unet
+
+
 def _replace(sd: dict, prefix: str, asd: dict) -> None:
     for k in [k for k in sd if k.startswith(prefix)]:
         del sd[k]
@@ -146,12 +174,13 @@ def _hook_replace_state_dict() -> None:
             from ..models import read_header
             metadata = read_header(rest[-1]).get("__metadata__", {})
             _replace(sd, f"{te}{platos_key.PREFIX}", platos_key.convert_key(asd, metadata))
-        elif h3_image.is_vae(asd) or ph3.is_vae(asd):
-            _replace(sd, f"{guess.vae_key_prefix[0]}video.", vae.convert_video_vae(asd))
+        elif h3_image.is_vae(asd) or ph3.is_vae(asd) or vae.is_video_vae(asd):
+            # WanGP's qkv_split files declare their grouped q / k / v rows in the metadata
+            from ..models import read_header
+            metadata = read_header(rest[-1]).get("__metadata__", {})
+            _replace(sd, f"{guess.vae_key_prefix[0]}video.", vae.convert_video_vae(asd, metadata))
         elif _is_h3_text_encoder(asd):
             _replace(sd, te, asd)
-        elif vae.is_video_vae(asd):
-            _replace(sd, f"{guess.vae_key_prefix[0]}video.", vae.convert_video_vae(asd))
         elif vae.is_audio_vae(asd):
             _replace(sd, f"{guess.vae_key_prefix[0]}audio.", vae.convert_audio_vae(asd))
         else:
@@ -232,6 +261,9 @@ def _load_vae(state_dict: dict) -> vae.AutoencoderMiniMaxH3:
         raise_pending_error()
         raise ValueError(vae.MISSING_VAE)
     layers = vae.video_layers(state_dict)
+    # WanGP's Sol-H3-VAE file: H3's encoder with Sol's windowed decoder (sol_vae.py); LightVAE Lite is H3's VAE with
+    # 12 decoder layers
+    video_class = sol_vae.SolVideoVAE if vae.is_sol_vae(state_dict, "video.") else vae.MiniMaxH3VideoVAE
     with no_init_weights():
         video = None
         if vae.is_quantized(state_dict, "video."):
@@ -239,8 +271,10 @@ def _load_vae(state_dict: dict) -> vae.AutoencoderMiniMaxH3:
             # stays on plain operations in fp32
             with using_forge_operations(device=memory_management.cpu, dtype=torch.float32, manual_cast_enabled=True,
                                         extra_dtype={"mixed_ops": True, "TE": False}):
-                video = vae.MiniMaxH3VideoVAE(num_layers=layers)
+                video = video_class(num_layers=layers)
         with using_forge_operations(device=memory_management.cpu, dtype=torch.float32, extra_dtype="vae"):
+            if video is None and video_class is not vae.MiniMaxH3VideoVAE:
+                video = video_class(num_layers=layers)
             pair = vae.AutoencoderMiniMaxH3(video_layers=layers, video=video)
     load_state_dict(pair, state_dict, log_name="MiniMax H3 VAE")
     return pair
@@ -307,7 +341,9 @@ def _hook_components() -> None:
             if f"{platos_key.PREFIX}R" in state_dict or any(k.startswith(platos_key.DONOR_PREFIX) for k in state_dict):
                 return _load_platos_key(original, guess, component_name, lib_name, cls_name, repo_path, state_dict)
             if ph3.is_text_encoder(state_dict):
-                # P-H3-Image's Qwen3-VL 4B, built from its own config instead of H3's 32B one
+                # P-H3-Image's Qwen3-VL 4B, built from its own config instead of H3's 32B one; its text connector
+                # gives the same 5120-wide conditioning in front of P-H3-Image, MiniMax-H3-Image or H3 video (the last
+                # two experimental), so the DiT and the VAEs load as they are
                 storages = filebacked.file_storages(state_dict)
                 with _swapped(llama, "Qwen3VL", PH3ImageQwen3VL), _file_dtype_kept(state_dict):
                     text_encoder = original(guess, component_name, lib_name, cls_name, ph3.CONFIG_DIR, state_dict)
@@ -427,6 +463,16 @@ def _hook_taesd() -> None:
     processing.decode_first_stage = decode_first_stage
 
 
+def _hook_lora_patches() -> None:
+    # an adaLN LoRA made for the other H3 build (pruned or full) is converted to the loaded one, or left out with a
+    # message, before Forge stores the patches (adaln_lora.py); anything that is not an H3 DiT passes untouched
+    from backend.patcher.base import ModelPatcher
+
+    from . import adaln_lora
+    ModelPatcher.add_patches = adaln_lora.wrap_add_patches(ModelPatcher.add_patches,
+                                                           lambda m: isinstance(m, MiniMaxH3Model))
+
+
 def apply() -> None:
     global _applied
     if _applied:
@@ -438,6 +484,7 @@ def apply() -> None:
     if MiniMaxH3Engine not in loader.possible_models:
         loader.possible_models = (*loader.possible_models, MiniMaxH3Engine)
     _hook_replace_state_dict()
+    _hook_unet_loader()
     _hook_components()
     _hook_conditions()
     _hook_unload()
@@ -447,6 +494,13 @@ def apply() -> None:
         # the model works without it: the RGB preview stays
         logger.warning(f"[MiniMax H3] could not add the taeh3 preview: {e}")
 
+    try:
+        from . import lora_keys
+
+        lora_keys.install()
+    except Exception as e:
+        # diffusers-named LoRAs (Wan2GP's pDMD) then find no H3 layer; the others load as before
+        logger.warning(f"[MiniMax H3] could not add the diffusers LoRA names: {e}")
     try:
         from . import schedules
 
@@ -468,6 +522,11 @@ def apply() -> None:
     except Exception as e:
         # the model still works without the preset: Res Multistep or Euler, Simple, 20 steps, CFG 1
         logger.warning(f"[MiniMax H3] could not add the h3 UI preset: {e}")
+    try:
+        _hook_lora_patches()
+    except Exception as e:
+        # LoRAs still load; an adaLN LoRA made for the other build (pruned or full) is then not converted
+        logger.warning(f"[MiniMax H3] could not add the adaLN LoRA conversion: {e}")
 
     _applied = True
     print(f"[MiniMax H3] native backend enabled (torch {torch.__version__}, {os.path.basename(model.CONFIG_DIR)})")

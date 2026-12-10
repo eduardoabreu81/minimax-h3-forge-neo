@@ -32,6 +32,17 @@ def area_resize(image: torch.Tensor, scale) -> torch.Tensor:
     if Fraction(scale) >= 1:
         return image
     height, width = image.shape[-2:]
-    rows = area_matrix(height, scaled_size(height, scale), image.dtype, image.device)
-    cols = area_matrix(width, scaled_size(width, scale), image.dtype, image.device)
+    return area_resize_to(image, scaled_size(height, scale), scaled_size(width, scale))
+
+
+def area_resize_to(image: torch.Tensor, height: int, width: int) -> torch.Tensor:
+    """(..., H, W) shrunk to (height, width), each at most the source's, with the same exact area filter; the two axes
+    may shrink by slightly different factors (a canvas rounded to 32 pixels back to the requested size)."""
+    source_height, source_width = image.shape[-2:]
+    if (height, width) == (source_height, source_width):
+        return image
+    if height > source_height or width > source_width:
+        raise ValueError(f"area_resize_to only shrinks: {source_width}x{source_height} to {width}x{height}")
+    rows = area_matrix(source_height, height, image.dtype, image.device)
+    cols = area_matrix(source_width, width, image.dtype, image.device)
     return rows @ image @ cols.T

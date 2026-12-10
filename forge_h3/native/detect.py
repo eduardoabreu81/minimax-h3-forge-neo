@@ -7,6 +7,8 @@ read through shape_of, so no tensor has to be materialized.
 import json
 import re
 
+import torch
+
 # MiniMax-H3-Image's DiT has no audio stream (no audio_patch_proj / final_layer.audio_out)
 IDENTITY_KEYS = ("video_patch_proj.weight", "condition_proj.weight")
 AUDIO_KEY = "audio_patch_proj.weight"
@@ -29,10 +31,55 @@ def is_minimax_h3(state_dict, key_prefix=""):
     return all(f"{key_prefix}{k}" in state_dict for k in IDENTITY_KEYS)
 
 
+# Wan2GP's MiniMax-H3-Image files (DeepBeepMeep/MiniMax-H3) keep the PDD heads on their own axis
+WAN2GP_HEADS = "pdd_heads.video_out."
+OFFICIAL_HEADS = "final_layer.video_out."
+
+
+def official_heads(state_dict, key_prefix="") -> bool:
+    """Wan2GP's H3-Image layout to the official one, in place: Wan2GP stores the six PDD heads whole, as
+    pdd_heads.video_out.weight [heads, out, hidden] and .bias [heads, out]; MiniMax and Comfy-Org stack them in the rows
+    of final_layer.video_out, head 0 whole and every later head as its offset from head 0 (dit._blend_heads). Exact in
+    float32, the dtype both files keep the heads in. A safetensors header gets the official shapes. Returns whether
+    the state dict was in Wan2GP's layout."""
+    weight_key = f"{key_prefix}{WAN2GP_HEADS}weight"
+    if weight_key not in state_dict:
+        return False
+    for name in ("weight", "bias"):
+        value = state_dict.pop(f"{key_prefix}{WAN2GP_HEADS}{name}")
+        if isinstance(value, dict):
+            shape = value["shape"]
+            value = {**value, "shape": [shape[0] * shape[1], *shape[2:]]}
+        else:
+            value = value.to(torch.float32)
+            value = torch.cat([value[:1], value[1:] - value[:1]]).flatten(0, 1).contiguous()
+        state_dict[f"{key_prefix}{OFFICIAL_HEADS}{name}"] = value
+    return True
+
+
+QKV_SUFFIXES = (".attn.qkv_proj.weight", ".attn.qkv_proj.bias")
+
+
+def grouped_qkv(state_dict) -> int:
+    """WanGP's unquantized DiTs (models.dit_qkv_layout) to the extension's row order, in place: every fused qkv
+    projection, the blocks' and the token refiner's, from (heads, q/k/v, head_dim) to (q/k/v, heads, head_dim), the
+    head size read from the block's q_norm. Forge hands no file metadata to the detection, so the loader hook
+    (patches._hook_unet_loader) decides and calls this. Returns how many tensors were reordered."""
+    count = 0
+    for key in [k for k in state_dict if k.endswith(QKV_SUFFIXES)]:
+        head_dim = shape_of(state_dict[key.rsplit(".qkv_proj.", 1)[0] + ".q_norm.weight"])[0]
+        tensor = state_dict[key]
+        heads = tensor.shape[0] // (3 * head_dim)
+        state_dict[key] = tensor.reshape(heads, 3, head_dim, *tensor.shape[1:]).transpose(0, 1).reshape(tensor.shape).contiguous()
+        count += 1
+    return count
+
+
 def detect(state_dict, key_prefix="", metadata=None):
     """The MiniMaxH3Model keyword arguments for this checkpoint, or None when it is not an H3 DiT."""
     if not is_minimax_h3(state_dict, key_prefix):
         return None
+    official_heads(state_dict, key_prefix)
 
     def shape(key):
         return shape_of(state_dict[f"{key_prefix}{key}"])

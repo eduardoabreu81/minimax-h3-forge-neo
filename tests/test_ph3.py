@@ -105,11 +105,51 @@ class ComponentTests(unittest.TestCase):
         te, pvae = self.file("p-h3-image_text_encoder_bf16"), self.file("p-h3-image_vae_bf16")
         h3_te, video, audio = (self.file(n) for n in ("qwen3vl_32b_minimax_h3_int8_convrot", "minimax_h3_video_vae_fp16",
                                                       "minimax_h3_audio_vae_fp32"))
-        for parts, message in (([te, video, audio], "mixed"), ([te, pvae, audio], "audio VAE"),
+        for parts, message in (([te, pvae, audio], "audio VAE"), ([te, pvae, video], "video VAE"),
                                ([h3_te, pvae, audio], "mixed"), ([te], "P-H3-Image VAE"),
-                               ([pvae], "P-H3-Image text encoder")):
-            with self.assertRaisesRegex(H3Error, message):
-                resolve_components(dit, parts)
+                               ([pvae], "P-H3-Image text encoder"),
+                               # P-H3-Image's text encoder in front of H3 video (experimental) needs both H3 VAEs
+                               ([te, h3_te, video, audio], "Two text encoders"), ([te, video], "H3 audio VAE"),
+                               ([te, audio], "H3 video VAE")):
+            with self.subTest(parts=[p.name for p in parts]):
+                with self.assertRaisesRegex(H3Error, message):
+                    resolve_components(dit, parts)
+
+    def test_ph3_text_encoder_drives_h3_video(self):
+        # Wan2GP's "Distilled Qwen3-VL-4B" choice for every H3 model: Pruna's 4B with its text connector in place of
+        # the 32B, with H3's own video and audio VAEs (experimental)
+        audio = self.file("minimax_h3_audio_vae_fp32")
+        ref2va = checkpoint(self.root / "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+                            tensors(self.h3["minimax_h3_fl2va_pruned_int8_convrot"]))
+        dits = [(self.file(n), "fl2va") for n in ("minimax_h3_fl2va_pruned_int8_convrot", "minimax_h3_fl2va_int8_convrot",
+                                                  "minimax_h3_fl2va_pruned_w6a8")] + [(ref2va, "ref2va")]
+        for te in PH3_TE:
+            for video in ("minimax_h3_video_vae_fp16", "minimax_original_video_vae"):
+                for dit, mode in dits:
+                    with self.subTest(te=te, video=video, dit=dit.name):
+                        components = resolve_components(dit, [self.file(te), self.file(video), audio])
+                        self.assertEqual((components.variant, components.mode, components.experimental),
+                                         (H3, mode, "P-H3-Image text encoder"))
+                        self.assertEqual([m.role for m in components.models],
+                                         ["dit", "ph3_text_encoder", "video_vae", "audio_vae"])
+                        self.assertEqual(components.text_encoder.path.name, f"{te}.safetensors")
+        # the 32B path is unchanged: no experiment
+        h3 = resolve_components(dits[0][0], [self.file("qwen3vl_32b_minimax_h3_int8_convrot"),
+                                             self.file("minimax_h3_video_vae_fp16"), audio])
+        self.assertEqual((h3.variant, h3.experimental, h3.text_encoder.role), (H3, "", "text_encoder"))
+
+    def test_ph3_conditioning_has_the_width_every_h3_dit_reads(self):
+        # the text connector projects the 4B's five hidden states onto the 32B's 5120-wide conditioning, which every H3
+        # video DiT's condition_proj takes
+        # (native/ph3.py TEXT_DIM and HIDDEN_STATES, written out: these component tests run without torch)
+        text_dim, hidden_states = 5120, 5
+        for te in PH3_TE:
+            header = self.ph3[te]
+            width = header["model.language_model.embed_tokens.weight"][1][1]
+            self.assertEqual(header["text_connector.proj.weight"][1], [text_dim, hidden_states * width], te)
+        for name in ("minimax_h3_fl2va_pruned_int8_convrot", "minimax_h3_fl2va_int8_convrot",
+                     "minimax_h3_fl2va_pruned_w6a8", "minimax_h3_fl2va_pruned_fp8_scaled"):
+            self.assertEqual(self.h3[name]["condition_proj.weight"][1][1], text_dim, name)
 
 
 class RequestTests(unittest.TestCase):
@@ -325,8 +365,12 @@ class EngineTests(unittest.TestCase):
         ph3 = self.engine(encoder, None)
         self.assertEqual((ph3.variant, ph3.video_shift, ph3.audio_shift, ph3.audio_vae), (PH3_IMAGE, 1.0, 1.0, None))
         self.assertIs(type(ph3.text_processing_engine_h3), self.module.PH3ImageTextEngine)
-        with self.assertRaisesRegex(H3Error, "mixed"):
-            self.engine(encoder, object())
+        # P-H3-Image's text encoder with H3's audio VAE drives H3 video (experimental): H3's shifts and presentation,
+        # without the edit wording
+        h3_4b = self.engine(encoder, object())
+        self.assertEqual((h3_4b.variant, h3_4b.video_shift, h3_4b.audio_shift), (H3, 12.0, 3.0))
+        self.assertIsNotNone(h3_4b.audio_vae)
+        self.assertIs(type(h3_4b.text_processing_engine_h3), self.module.MiniMaxH3TextEngine)
         with self.assertRaisesRegex(H3Error, "mixed"):
             self.engine(torch.nn.Module(), None)
 
@@ -431,6 +475,64 @@ class PH3FlowTests(unittest.TestCase):
         with self.assertRaisesRegex(H3Error, "pictures only"):
             integration.before_process(Txt2Img(), "Still image", True, ref_audios=("voice.wav",))
 
+
+@unittest.skipIf(torch is None, "needs torch and comfy-kitchen")
+class H3VideoWithPH3TextEncoderFlowTests(unittest.TestCase):
+    """P-H3-Image's text encoder in front of an H3 video DiT with H3's VAEs (experimental): a clip through Forge's order
+    (see test_flow), with the real engine, VAEs and DiT at toy sizes and the text connector over toy hidden states."""
+
+    def setUp(self):
+        import test_flow
+        from test_contracts import AUDIO_VAE, DIT, VIDEO_VAE
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        te = compact_headers("ph3_headers.json.gz")["p-h3-image_text_encoder_int8_convrot"]
+        files = [checkpoint(root / "model.safetensors", DIT), checkpoint(root / "encoder.safetensors", tensors(te)),
+                 checkpoint(root / "video.safetensors", VIDEO_VAE), checkpoint(root / "audio.safetensors", AUDIO_VAE)]
+        # start/addCleanup rather than enterContext, so the test also imports on Python 3.10
+        for patcher in (patch.dict(sys.modules, {**forge_stubs.engine_modules(), **test_flow.forge_modules(root, files)}),
+                        patch.object(integration, "find_ffmpeg")):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        for name in ("forge_h3.native.engine", "forge_h3.native.model", "forge_h3.native.text_engine",
+                     "forge_h3.native.presets"):
+            sys.modules.pop(name, None)
+        self.addCleanup(set_pending_error, None)
+        self.flow = test_flow.FlowTests
+        self.engine = self.flow.make_engine(self)
+
+    def test_a_clip_with_the_experiment_in_the_infotext(self):
+        from test_flow import Txt2Img
+
+        from forge_h3.native.ph3 import HIDDEN_STATES, TextConnector, hidden_states
+        p = Txt2Img()
+        self.flow.run_until_sampling(self, p)
+        request = p.h3_request
+        self.assertEqual((request.variant, request.output, request.include_audio), (H3, "Video", True))
+        self.assertGreater(request.frames, 1)
+        self.assertEqual(p.extra_generation_params["H3 Experimental"], "P-H3-Image text encoder")
+        self.assertNotIn("H3 Sigmas", p.extra_generation_params)
+        # the 4B's hidden states 13, 19, 25, 31 and 36 through the connector: one conditioning row per token, as wide
+        # as the DiT's text input, which the video and audio streams then read
+        torch.manual_seed(0)
+        width, tokens = 8, 6
+        layers = [torch.nn.Linear(width, width).requires_grad_(False) for _ in range(max(HIDDEN_STATES))]
+        dit = self.engine.forge_objects.unet.model.diffusion_model
+        connector = TextConnector(len(HIDDEN_STATES) * width, dit.condition_proj.in_features)
+        with torch.inference_mode():
+            for parameter in connector.parameters():
+                torch.nn.init.uniform_(parameter, 0.5, 1.0)
+            states, _ = hidden_states(torch.randn(1, tokens, width), layers, torch.nn.LayerNorm(width),
+                                      lambda i, layer, x: x + layer(x))
+            cond = connector(states)
+            out = dit(p.modified_noise, torch.tensor([900.0]), cond)
+        self.assertEqual(tuple(cond.shape), (1, tokens, dit.condition_proj.in_features))
+        self.assertTrue(torch.equal(cond[0, 0], connector.sink_embedding))
+        self.assertEqual(out.shape, p.modified_noise.shape)
+        self.assertTrue(torch.isfinite(out).all())
+        shapes = self.engine.generation.shapes
+        self.assertTrue(shapes.video[2] > 1 and shapes.audio[-1] > 0)
 
 
 class PresetTests(unittest.TestCase):

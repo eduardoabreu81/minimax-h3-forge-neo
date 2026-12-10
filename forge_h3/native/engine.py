@@ -28,8 +28,8 @@ from ..contracts import (
     H3Error,
     raise_pending_error,
 )
-from ..resize import area_resize
-from . import dit, fun_control, h3_image, ph3
+from ..resize import area_resize_to, scaled_size
+from . import dit, fun_control, h3_image, pdmd, ph3, sol_vae
 from .layout import FRAME_RESCALE, prompt_memory
 from .model import AUDIO_SHIFT, VIDEO_SHIFT, MiniMaxH3
 from .streams import Generation, stream_shapes
@@ -40,6 +40,9 @@ from .text_engine import (
     PlatosKeyTextEngine,
 )
 
+# P-H3-Image's 4B encoder in front of H3 video (experimental) takes H3's presentation as it is: pictures, reference
+# videos and audio labels, no edit wording; its text connector gives the 32B encoder's conditioning (Wan2GP's distilled
+# encoder shares the 32B one's encode)
 TEXT_ENGINES = {H3: MiniMaxH3TextEngine, PH3_IMAGE: PH3ImageTextEngine, H3_IMAGE: H3ImageTextEngine}
 
 
@@ -115,7 +118,8 @@ def _video_vae_dtype() -> torch.dtype:
 def component_variant(components) -> str:
     """The variant the loaded components make, refusing a mix: MiniMax-H3-Image's DiT has no audio stream and takes its
     image VAE, with H3's text encoder; P-H3-Image's text encoder and VAE are let through in front of it as experiments
-    (aoleg's fork, 0.9.1 and 0.11.1). P-H3-Image's text encoder has a text connector and its VAE no audio part."""
+    (aoleg's fork, 0.9.1 and 0.11.1). P-H3-Image's text encoder has a text connector and its VAE no audio part; with
+    H3's video and audio VAEs its text encoder drives H3 video (experimental, Wan2GP's Distilled Qwen3-VL-4B)."""
     image_dit = getattr(components["transformer"], "audio_patch_proj", True) is None
     connector = getattr(components["text_encoder"], "text_connector", None) is not None
     pair = components["vae"]
@@ -129,10 +133,11 @@ def component_variant(components) -> str:
     if getattr(components["text_encoder"], "pk_key", None) is not None:
         # a Qwen 3.5 with a Plato's Key (experimental) stands in for either encoder: the VAE says which model it is
         return PH3_IMAGE if pair.audio is None else H3
-    if connector != (pair.audio is None):
+    if pair.audio is None and not connector:
         raise H3Error("P-H3-Image and MiniMax H3 components are mixed: P-H3-Image takes its own text encoder and VAE, "
                       "H3 its own text encoder, video VAE and audio VAE.")
-    return PH3_IMAGE if connector else H3
+    # the 4B encoder's connector gives the 32B encoder's conditioning: the VAE says which model it is
+    return PH3_IMAGE if pair.audio is None else H3
 
 
 class MiniMaxH3Engine(ForgeDiffusionEngine):
@@ -195,6 +200,8 @@ class MiniMaxH3Engine(ForgeDiffusionEngine):
         self.generation: Generation | None = None
         # the [H3] Output scale setting: the fraction of each side of a decoded still that is kept (area filter)
         self.output_scale = Fraction(1)
+        # (width, height) a still is shrunk to after decoding when it was generated on a larger canvas, else None
+        self.output_size = None
 
         # FL2VA keyframes, (1, H, W, 3) in [0, 1] at the output size: the first frame comes from img2img's input image
         # (encode_first_stage, during Forge's img2img init), the last one from the script; both cleared per generation
@@ -303,6 +310,20 @@ class MiniMaxH3Engine(ForgeDiffusionEngine):
         From aoleg's fork (0.13.0, 0.13.1)."""
         self.output_scale = min(Fraction(scale), Fraction(1))
 
+    def set_output_size(self, size) -> None:
+        """Called by the script for every generation: the (width, height) Forge expects of a still generated on a
+        larger canvas (MiniMax-H3-Image below 4 MP), which the decoded picture is shrunk to with the same exact area
+        filter before the Output scale; None keeps the generated size."""
+        self.output_size = tuple(int(side) for side in size) if size else None
+
+    def still_frames(self, frames: torch.Tensor) -> torch.Tensor:
+        """Decoded still frames [3, 1, H, W] at the size Forge expects, then shrunk by the Output scale."""
+        height, width = frames.shape[-2:]
+        width, height = getattr(self, "output_size", None) or (width, height)
+        if self.output_scale < 1:
+            height, width = scaled_size(height, self.output_scale), scaled_size(width, self.output_scale)
+        return area_resize_to(frames, height, width)
+
     def set_audio_shift(self, shift: float) -> None:
         """The audio stream's flow shift (ComfyUI's ModelSamplingMiniMaxH3 shift_audio); set for every H3 generation."""
         self.audio_shift = ph3.SHIFT if self.variant in STILL_VARIANTS else float(shift)
@@ -325,6 +346,11 @@ class MiniMaxH3Engine(ForgeDiffusionEngine):
         for function in getattr(unet, "weight_wrapper_patches", {}).get(key, ()):
             patches += getattr(function, "patch", [])
         return dit.bank_size(patches, unet.model.diffusion_model.final_layer.video_dim)
+
+    def pdmd_strength(self) -> float:
+        """The strength this generation's LoRAs apply Wan2GP's pDMD LoRA at (pdmd.py), 0 without it; read from the UNet
+        patcher, as pdd_heads."""
+        return pdmd.strength(self.forge_objects.unet)
 
     def prepare(self, frames: int, width: int, height: int, seed: int) -> tuple[int, ...]:
         """Start a generation: remember its shapes; returns the shape of the packed latent (without the batch)."""
@@ -524,7 +550,12 @@ class MiniMaxH3Engine(ForgeDiffusionEngine):
         if self.steppe is not None and generation.shapes.video[2] == 1:
             frames = self._steppe_decode(video)
         else:
-            if generation.shapes.video[2] == 1:
+            if isinstance(video_vae.first_stage_model, sol_vae.SolVideoVAE):
+                # Sol-H3-VAE decodes the whole clip at once, not in 256-pixel tiles
+                memory_management.load_models_gpu([video_vae.patcher], memory_required=max(
+                    still_decode_memory(generation.shapes),
+                    video_vae.first_stage_model.decode_memory(generation.shapes.video, video_vae.vae_dtype)))
+            elif generation.shapes.video[2] == 1:
                 # a still decodes at once: room for its activations too (aoleg's fork, 8d405a3)
                 memory_management.load_models_gpu([video_vae.patcher],
                                                   memory_required=still_decode_memory(generation.shapes))
@@ -535,9 +566,9 @@ class MiniMaxH3Engine(ForgeDiffusionEngine):
                 advice = " Start Forge Neo with --fp32-vae." if video_vae.vae_dtype != torch.float32 else ""
                 raise H3Error(f"The H3 video VAE produced NaN or Inf values: the video would come out black.{advice}")
             frames = pixels[0].float()
-        if generation.shapes.video[2] == 1 and self.output_scale < 1:
+        if generation.shapes.video[2] == 1:
             # on the VAE's device: a 16 MP still is two small matrix products there
-            frames = area_resize(frames, self.output_scale)
+            frames = self.still_frames(frames)
         generation.frames = frames.cpu().movedim(1, 0)
 
         # a single-frame still has no soundtrack to write

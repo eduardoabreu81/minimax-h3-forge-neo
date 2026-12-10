@@ -401,7 +401,8 @@ class MiniMaxH3Model(nn.Module):
         video_row = rows_to_mod_index(video_rows_t, 0) // 3 if video_rows_t is not None else t_row[seg_t["video"]]
         if self.final_layer.audio_out is None:
             v = self.final_layer(h, t_emb, (va, vb, video_row), None, sigma_v, transformer_options.get("sample_sigmas"),
-                                 (shift_v, shift_a), grid=self.pdd_sigmas)
+                                 (shift_v, shift_a), grid=self.pdd_sigmas,
+                                 overlap=getattr(self.generation, "head_overlap", False))
             a = None
         else:
             aa, ab, _ = next(s for s in layout.segments if s[2] == "audio")

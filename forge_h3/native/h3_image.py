@@ -125,6 +125,16 @@ MIN_RECOMMENDED_PIXELS = 4 * 1024 * 1024
 BEST_PIXELS = 4096 * 4096
 
 
+def canvas_size(width: int, height: int, multiple: int = CANVAS_MULTIPLE) -> tuple[int, int]:
+    """The size a still below MIN_RECOMMENDED_PIXELS is generated at when Settings asks for the 4 MP canvas (Wan2GP's
+    H3_IMAGE_MIN_AREA): the same proportions scaled up to 4 MP, sides rounded to `multiple` and never below the size
+    asked, which the decoded picture is shrunk back to. At or above 4 MP, the size itself."""
+    if width * height >= MIN_RECOMMENDED_PIXELS:
+        return width, height
+    scale = math.sqrt(MIN_RECOMMENDED_PIXELS / (width * height))
+    return tuple(max(side, round(side * scale / multiple) * multiple) for side in (width, height))
+
+
 def size_advice(width: int, height: int) -> str:
     """A console hint when the size is below MiniMax's working range; empty otherwise."""
     if width * height >= MIN_RECOMMENDED_PIXELS:
