@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "profiles": [
+    {"preset": "h3", "name": "Turbo LoRA 8 steps", "values": {"sampler": "Res Multistep", "scheduler": "Simple", "steps": 8, "cfg": 1, "shift": 6, "prompt": "<lora:minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16:1>"}},
+    {"preset": "h3", "name": "Turbo LoRA 12 steps (speech)", "values": {"sampler": "Res Multistep", "scheduler": "Simple", "steps": 12, "cfg": 1, "shift": 6, "prompt": "<lora:minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16:1>"}},
+    {"preset": "h3", "name": "FastH3 8 steps", "values": {"sampler": "Res Multistep", "scheduler": "Simple", "steps": 8, "cfg": 1, "shift": 10}},
+    {"preset": "h3", "name": "Acc 8-Step LoRA", "values": {"sampler": "Euler", "scheduler": "Simple", "steps": 8, "cfg": 1, "shift": 12}},
+    {"preset": "ph3", "name": "pDMD 4 steps", "values": {"sampler": "Euler", "steps": 4, "cfg": 1, "prompt": "<lora:minimax_h3_pdmd_2nfe_bf16:1>"}},
+    {"preset": "ph3", "name": "pDMD 2 steps", "values": {"sampler": "Euler", "steps": 2, "cfg": 1, "prompt": "<lora:minimax_h3_pdmd_2nfe_bf16:1>"}},
+    {"preset": "h3i", "name": "Euler 8 steps", "values": {"sampler": "Euler", "scheduler": "H3-Image 8-step", "steps": 8}},
+    {"preset": "h3i", "name": "pDMD 4 steps", "values": {"sampler": "Euler", "steps": 4, "cfg": 1, "prompt": "<lora:minimax_h3_pdmd_2nfe_bf16:1>"}},
+    {"preset": "h3i", "name": "pDMD 2 steps", "values": {"sampler": "Euler", "steps": 2, "cfg": 1, "prompt": "<lora:minimax_h3_pdmd_2nfe_bf16:1>"}}
+  ]
+}
