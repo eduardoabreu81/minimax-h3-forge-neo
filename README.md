@@ -7,7 +7,7 @@
 <div align="center">
 
 [![Forge Neo](https://img.shields.io/badge/Forge-Neo-blue)](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo)
-[![Version](https://img.shields.io/badge/Version-0.14.2-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
+[![Version](https://img.shields.io/badge/Version-0.15.0-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
 ![Status](https://img.shields.io/badge/Status-Work_in_progress-orange)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-green)](LICENSE)
 
@@ -45,6 +45,13 @@ Generate **videos with sound** with **[MiniMax H3](https://github.com/MiniMax-AI
 ---
 
 ## 🆕 What's New
+
+### v0.15.0 - Forge Neo's New Presets
+
+- **Works with Forge Neo's new UI presets** - after Forge Neo's [presets update](https://github.com/Haoming02/sd-webui-forge-classic/pull/1680) the extension stayed disabled; it now loads on the new Forge Neo and on older ones. The presets are now called **MiniMax H3**, **P-H3-Image** and **MiniMax-H3-Image**, and show in Forge's **Preset Editor** (Settings > System), where you can change them
+- **Your own H3 presets count** - a preset you save in the Preset Editor for one of these models, such as *MiniMax H3 Turbo*, is recognized as MiniMax H3: its sampler, schedule, CFG and Shift are used when you pick an H3 checkpoint, and by API requests that leave the Shift out
+- **Frames slider on leaving H3** - switching from an H3 checkpoint back to another model restores that preset's Frames or Batch Size slider on the new Forge Neo too
+- **Suggestions for Model Profiles** - with [Model Profiles](https://github.com/eduardoabreu81/sd-model-profiles-neo) installed, the README's recommended setups are suggested: the Turbo LoRA (8 steps, and 12 for speech), FastH3, the Acc 8-step LoRA and pDMD in 4 and 2 steps
 
 ### v0.14.2 - Direct Download Links
 
