@@ -29,6 +29,14 @@ else:
         print("[MiniMax H3] failed to enable, Forge Neo is unchanged:")
         traceback.print_exc()
 
+if ENABLED:
+    try:
+        from forge_h3.native import presets
+
+        presets.hook()  # Forge Neo's preset registry: on every load, since a UI reload clears the callbacks
+    except Exception as e:
+        print(f"[MiniMax H3] could not add its UI presets: {e}")
+
 
 class Script(scripts.Script):
     sorting_priority = 10
