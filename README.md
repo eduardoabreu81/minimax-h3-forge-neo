@@ -365,72 +365,72 @@ Every prompt, the exact settings and the generation times - plus more clips, Fas
 
 | Part | File | Folder |
 | :--- | :--- | :--- |
-| H3 checkpoint | [minimax_h3_fl2va_pruned_int8_convrot](https://huggingface.co/Comfy-Org/MiniMax-H3/blob/e5eb578a89295337b8ff433a035929ce0279e0b6/diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors) | `models/Stable-diffusion` |
-| Text encoder | [qwen3vl_32b_minimax_h3_int8_convrot](https://huggingface.co/Comfy-Org/MiniMax-H3/blob/e5eb578a89295337b8ff433a035929ce0279e0b6/text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors) | `models/text_encoder` |
-| Video VAE | [minimax_h3_video_vae_fp16](https://huggingface.co/Comfy-Org/MiniMax-H3/blob/e5eb578a89295337b8ff433a035929ce0279e0b6/vae/minimax_h3_video_vae_fp16.safetensors) | `models/VAE` |
-| Audio VAE | [minimax_h3_audio_vae_fp32](https://huggingface.co/Comfy-Org/MiniMax-H3/blob/e5eb578a89295337b8ff433a035929ce0279e0b6/vae/minimax_h3_audio_vae_fp32.safetensors) | `models/VAE` |
-| Turbo LoRA (optional) | [minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16](https://huggingface.co/Comfy-Org/MiniMax-H3/blob/e5eb578a89295337b8ff433a035929ce0279e0b6/loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors) | `models/Lora` |
+| H3 checkpoint | [minimax_h3_fl2va_pruned_int8_convrot](https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/e5eb578a89295337b8ff433a035929ce0279e0b6/diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors) | `models/Stable-diffusion` |
+| Text encoder | [qwen3vl_32b_minimax_h3_int8_convrot](https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/e5eb578a89295337b8ff433a035929ce0279e0b6/text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors) | `models/text_encoder` |
+| Video VAE | [minimax_h3_video_vae_fp16](https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/e5eb578a89295337b8ff433a035929ce0279e0b6/vae/minimax_h3_video_vae_fp16.safetensors) | `models/VAE` |
+| Audio VAE | [minimax_h3_audio_vae_fp32](https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/e5eb578a89295337b8ff433a035929ce0279e0b6/vae/minimax_h3_audio_vae_fp32.safetensors) | `models/VAE` |
+| Turbo LoRA (optional) | [minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16](https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/e5eb578a89295337b8ff433a035929ce0279e0b6/loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors) | `models/Lora` |
 
 **For a 24 GB or 16 GB card**, or to use less system RAM, swap the checkpoint and the text encoder for these smaller files (same folders, same VAEs):
 
 | Part | File | Size |
 | :--- | :--- | :--- |
-| H3 checkpoint | [minimax_h3_fl2va_pruned_w4a8_mixed](https://huggingface.co/Kijai/MiniMax-H3-experimental/blob/main/minimax_h3_fl2va_pruned_w4a8_mixed.safetensors) (Kijai) | 12.5 GB |
-| Text encoder | [qwen3vl_32b_minimax_h3_int4_convrot](https://huggingface.co/Merserk/MiniMax-H3-INT4-ConvRot/blob/main/qwen3vl_32b_minimax_h3_int4_convrot.safetensors) (Merserk) | 14.9 GB |
-| Text encoder, even smaller | [qwen3vl_32b_minimax_h3-Q2_K_M.gguf](https://huggingface.co/unsloth/MiniMax-H3-GGUF/blob/main/qwen3vl_32b_minimax_h3-Q2_K_M.gguf) (unsloth) | 12.2 GB |
+| H3 checkpoint | [minimax_h3_fl2va_pruned_w4a8_mixed](https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/minimax_h3_fl2va_pruned_w4a8_mixed.safetensors) (Kijai) | 12.5 GB |
+| Text encoder | [qwen3vl_32b_minimax_h3_int4_convrot](https://huggingface.co/Merserk/MiniMax-H3-INT4-ConvRot/resolve/main/qwen3vl_32b_minimax_h3_int4_convrot.safetensors) (Merserk) | 14.9 GB |
+| Text encoder, even smaller | [qwen3vl_32b_minimax_h3-Q2_K_M.gguf](https://huggingface.co/unsloth/MiniMax-H3-GGUF/resolve/main/qwen3vl_32b_minimax_h3-Q2_K_M.gguf) (unsloth) | 12.2 GB |
 
 **Optional files for the new features:**
 
 | Part | File | Folder |
 | :--- | :--- | :--- |
-| Ref2VA checkpoint (reference pictures, videos, sounds) | [minimax_h3_ref2va_pruned_int8_convrot](https://huggingface.co/Comfy-Org/MiniMax-H3/blob/main/diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors) | `models/Stable-diffusion` |
-| Fun ControlNet (motion control, inpainting) | [minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot](https://huggingface.co/Kijai/MiniMax-H3-experimental/blob/main/model_patches/minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors) (Kijai) | `models/ControlNet` |
-| Acc 8-Step LoRA, FL2VA | [MiniMax-H3-FL2VA-Acc-8Step_pruned_comfy](https://huggingface.co/Kijai/MiniMax-H3-experimental/blob/main/loras/MiniMax-H3-FL2VA-Acc-8Step_pruned_comfy.safetensors) (Kijai) | `models/Lora` |
-| Acc 8-Step LoRA, Ref2VA | [MiniMax-H3-Ref2VA-Acc-8Step_pruned_comfy](https://huggingface.co/Kijai/MiniMax-H3-experimental/blob/main/loras/MiniMax-H3-Ref2VA-Acc-8Step_pruned_comfy.safetensors) (Kijai) | `models/Lora` |
-| Sol VAE (faster video decoding) | [minimax_h3_sol_vae_int8_convrot](https://huggingface.co/DeepBeepMeep/MiniMax-H3/blob/main/minimax_h3/minimax_h3_sol_vae_int8_convrot.safetensors) (Wan2GP), in place of the video VAE | `models/VAE` |
+| Ref2VA checkpoint (reference pictures, videos, sounds) | [minimax_h3_ref2va_pruned_int8_convrot](https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors) | `models/Stable-diffusion` |
+| Fun ControlNet (motion control, inpainting) | [minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot](https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/model_patches/minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors) (Kijai) | `models/ControlNet` |
+| Acc 8-Step LoRA, FL2VA | [MiniMax-H3-FL2VA-Acc-8Step_pruned_comfy](https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/loras/MiniMax-H3-FL2VA-Acc-8Step_pruned_comfy.safetensors) (Kijai) | `models/Lora` |
+| Acc 8-Step LoRA, Ref2VA | [MiniMax-H3-Ref2VA-Acc-8Step_pruned_comfy](https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/loras/MiniMax-H3-Ref2VA-Acc-8Step_pruned_comfy.safetensors) (Kijai) | `models/Lora` |
+| Sol VAE (faster video decoding) | [minimax_h3_sol_vae_int8_convrot](https://huggingface.co/DeepBeepMeep/MiniMax-H3/resolve/main/minimax_h3/minimax_h3_sol_vae_int8_convrot.safetensors) (Wan2GP), in place of the video VAE | `models/VAE` |
 
 **P-H3-Image (experimental), for still images only** - from [PrunaAI/P-H3-Image-Comfy](https://huggingface.co/PrunaAI/P-H3-Image-Comfy/tree/main). In the **ph3** UI preset, select the checkpoint with **only** its text encoder and its VAE (no H3 text encoder, no audio VAE):
 
 | Part | File | Size | Folder |
 | :--- | :--- | :--- | :--- |
-| Checkpoint | [p-h3-image_int8_convrot](https://huggingface.co/PrunaAI/P-H3-Image-Comfy/blob/main/diffusion_models/p-h3-image_int8_convrot.safetensors), or `_w4a8` (13.4 GB) | 21.2 GB | `models/Stable-diffusion` |
-| Text encoder | [p-h3-image_text_encoder_int8_convrot](https://huggingface.co/PrunaAI/P-H3-Image-Comfy/blob/main/text_encoders/p-h3-image_text_encoder_int8_convrot.safetensors), or `_bf16` | 5.1 GB | `models/text_encoder` |
-| VAE | [p-h3-image_vae_bf16](https://huggingface.co/PrunaAI/P-H3-Image-Comfy/blob/main/vae/p-h3-image_vae_bf16.safetensors), or `_int8_convrot` | 5.6 GB | `models/VAE` |
+| Checkpoint | [p-h3-image_int8_convrot](https://huggingface.co/PrunaAI/P-H3-Image-Comfy/resolve/main/diffusion_models/p-h3-image_int8_convrot.safetensors), or `_w4a8` (13.4 GB) | 21.2 GB | `models/Stable-diffusion` |
+| Text encoder | [p-h3-image_text_encoder_int8_convrot](https://huggingface.co/PrunaAI/P-H3-Image-Comfy/resolve/main/text_encoders/p-h3-image_text_encoder_int8_convrot.safetensors), or `_bf16` | 5.1 GB | `models/text_encoder` |
+| VAE | [p-h3-image_vae_bf16](https://huggingface.co/PrunaAI/P-H3-Image-Comfy/resolve/main/vae/p-h3-image_vae_bf16.safetensors), or `_int8_convrot` | 5.6 GB | `models/VAE` |
 
 **MiniMax-H3-Image (experimental), for still images only** - from [Comfy-Org/MiniMax-H3-Image](https://huggingface.co/Comfy-Org/MiniMax-H3-Image/tree/main). In the **h3i** UI preset, select the checkpoint with **H3's text encoder** (the one above) and **its own VAE** - no video VAE, no audio VAE. To save VRAM, P-H3-Image's text encoder (above) can replace H3's, as an experiment:
 
 | Part | File | Size | Folder |
 | :--- | :--- | :--- | :--- |
-| Checkpoint | [minimax_h3_image_pruned_int8_convrot](https://huggingface.co/Comfy-Org/MiniMax-H3-Image/blob/main/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors), or `_w4a8` (12.5 GB) | 21 GB | `models/Stable-diffusion` |
+| Checkpoint | [minimax_h3_image_pruned_int8_convrot](https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors), or `_w4a8` (12.5 GB) | 21 GB | `models/Stable-diffusion` |
 | Text encoder | H3's own, as above (also in this repository under the same name) | | `models/text_encoder` |
-| VAE | [minimax_h3_image_vae_fp16](https://huggingface.co/Comfy-Org/MiniMax-H3-Image/blob/main/vae/minimax_h3_image_vae_fp16.safetensors) | 1.2 GB | `models/VAE` |
+| VAE | [minimax_h3_image_vae_fp16](https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/vae/minimax_h3_image_vae_fp16.safetensors) | 1.2 GB | `models/VAE` |
 
-MiniMax-H3-Image has its own license, different from H3's: a company with more than 1 million USD a year in revenue, or anyone offering it as an online service, needs MiniMax's written permission. Read the [license](https://huggingface.co/MiniMaxAI/MiniMax-H3-Image/blob/main/LICENSE) before using it.
+MiniMax-H3-Image has its own license, different from H3's: a company with more than 1 million USD a year in revenue, or anyone offering it as an online service, needs MiniMax's written permission. Read the [license](https://huggingface.co/MiniMaxAI/MiniMax-H3-Image/resolve/main/LICENSE) before using it.
 
 **Cleaner decoding for MiniMax-H3-Image (optional, experimental)** - select the translator **and** a FLUX.2 VAE **next to** the MiniMax-H3-Image VAE (keep it selected: edits still use it), all in `models/VAE`. Or swap the MiniMax-H3-Image VAE for Ostris's:
 
 | Part | File | Size |
 | :--- | :--- | :--- |
-| Steppe translator (TensorForger) | [steppe_h3_to_flux_2_200M_1step](https://huggingface.co/TensorForger/Steppe-H3-to-Flux.2/blob/main/steppe_h3_to_flux_2_200M_1step.safetensors) | 0.4 GB |
-| FLUX.2 VAE, small decoder (Black Forest Labs) | [full_encoder_small_decoder](https://huggingface.co/black-forest-labs/FLUX.2-small-decoder/blob/main/full_encoder_small_decoder.safetensors), or Comfy-Org's `flux2-vae` | 0.25 GB |
-| Or, alone: Ostris H3 Image VAE | [ostris_h3_image_vae_fp16](https://huggingface.co/ostris/ostris_h3_image_vae/blob/main/ostris_h3_image_vae_fp16.safetensors), in place of `minimax_h3_image_vae_fp16` | 1.2 GB |
+| Steppe translator (TensorForger) | [steppe_h3_to_flux_2_200M_1step](https://huggingface.co/TensorForger/Steppe-H3-to-Flux.2/resolve/main/steppe_h3_to_flux_2_200M_1step.safetensors) | 0.4 GB |
+| FLUX.2 VAE, small decoder (Black Forest Labs) | [full_encoder_small_decoder](https://huggingface.co/black-forest-labs/FLUX.2-small-decoder/resolve/main/full_encoder_small_decoder.safetensors), or Comfy-Org's `flux2-vae` | 0.25 GB |
+| Or, alone: Ostris H3 Image VAE | [ostris_h3_image_vae_fp16](https://huggingface.co/ostris/ostris_h3_image_vae/resolve/main/ostris_h3_image_vae_fp16.safetensors), in place of `minimax_h3_image_vae_fp16` | 1.2 GB |
 
 **For both image models (optional):**
 
 | Part | File | Size | Folder |
 | :--- | :--- | :--- | :--- |
-| pDMD LoRA (2 or 4 steps) | [minimax_h3_pdmd_2nfe_bf16](https://huggingface.co/DeepBeepMeep/MiniMax-H3/blob/main/loras/minimax_h3_pdmd_2nfe_bf16.safetensors) | 1.4 GB | `models/Lora` |
-| Open-H3 Regenerate 2K LoRA (Hires. fix) | [open_h3_regenerate_2k_lora](https://huggingface.co/DeepBeepMeep/MiniMax-H3/blob/main/loras/open_h3_regenerate_2k_lora.safetensors) - found by itself, no `<lora:...>` needed | 6.2 GB | `models/Lora` |
+| pDMD LoRA (2 or 4 steps) | [minimax_h3_pdmd_2nfe_bf16](https://huggingface.co/DeepBeepMeep/MiniMax-H3/resolve/main/loras/minimax_h3_pdmd_2nfe_bf16.safetensors) | 1.4 GB | `models/Lora` |
+| Open-H3 Regenerate 2K LoRA (Hires. fix) | [open_h3_regenerate_2k_lora](https://huggingface.co/DeepBeepMeep/MiniMax-H3/resolve/main/loras/open_h3_regenerate_2k_lora.safetensors) - found by itself, no `<lora:...>` needed | 6.2 GB | `models/Lora` |
 | MiniMax H3 latent upscaler (Hires. fix) | downloaded by itself on first use, from [LBH-123-AI](https://huggingface.co/LBH-123-AI/Minimax_h3_latent_Upscaler) | 0.7 GB | `models/latent_upscale_models` |
 
-Instead of its checkpoint, H3's own `minimax_h3_fl2va` checkpoint with PrunaAI's [p-h3-image_lora_bf16](https://huggingface.co/PrunaAI/P-H3-Image-Comfy/blob/main/loras/p-h3-image_lora_bf16.safetensors) at weight 1 should work too. P-H3-Image has its own license terms - read its model card before using it.
+Instead of its checkpoint, H3's own `minimax_h3_fl2va` checkpoint with PrunaAI's [p-h3-image_lora_bf16](https://huggingface.co/PrunaAI/P-H3-Image-Comfy/resolve/main/loras/p-h3-image_lora_bf16.safetensors) at weight 1 should work too. P-H3-Image has its own license terms - read its model card before using it.
 
 **Smaller text encoder (experimental)** - a Qwen 3.5 and **the key made for it**, both in `models/text_encoder`, selected together in place of H3's text encoder (the 4B and Qwen 3.8 27B are in the [wiki](https://github.com/eduardoabreu81/minimax-h3-forge-neo/wiki/Smaller-Text-Encoders)):
 
 | Part | Text encoder (Comfy-Org) | Key (Alissonerdx) |
 | :--- | :--- | :--- |
-| Qwen 3.5 2B - the smallest | [qwen3.5_2b_bf16](https://huggingface.co/Comfy-Org/Qwen3.5/blob/main/text_encoders/qwen3.5_2b_bf16.safetensors) (4.5 GB) | [minimax_h3_32b_pk_lora_qwen3.5_2b](https://huggingface.co/Alissonerdx/TE-PK-Minimax-H3/blob/main/qwen3.5/minimax_h3_32b_pk_lora_qwen3.5_2b.safetensors) |
-| Qwen 3.5 9B | [qwen3.5_9b_int8_convrot](https://huggingface.co/Comfy-Org/Qwen3.5/blob/main/text_encoders/qwen3.5_9b_int8_convrot.safetensors) (9.7 GB) | [minimax_h3_32b_pk_lora_qwen3.5_9b](https://huggingface.co/Alissonerdx/TE-PK-Minimax-H3/blob/main/qwen3.5/minimax_h3_32b_pk_lora_qwen3.5_9b.safetensors) |
+| Qwen 3.5 2B - the smallest | [qwen3.5_2b_bf16](https://huggingface.co/Comfy-Org/Qwen3.5/resolve/main/text_encoders/qwen3.5_2b_bf16.safetensors) (4.5 GB) | [minimax_h3_32b_pk_lora_qwen3.5_2b](https://huggingface.co/Alissonerdx/TE-PK-Minimax-H3/resolve/main/qwen3.5/minimax_h3_32b_pk_lora_qwen3.5_2b.safetensors) |
+| Qwen 3.5 9B | [qwen3.5_9b_int8_convrot](https://huggingface.co/Comfy-Org/Qwen3.5/resolve/main/text_encoders/qwen3.5_9b_int8_convrot.safetensors) (9.7 GB) | [minimax_h3_32b_pk_lora_qwen3.5_9b](https://huggingface.co/Alissonerdx/TE-PK-Minimax-H3/resolve/main/qwen3.5/minimax_h3_32b_pk_lora_qwen3.5_9b.safetensors) |
 
 6. **FFmpeg** writes the videos: if your machine has none, the extension installs it by itself when Forge starts. To use your own, keep it on the `PATH` or set its path in **Settings** → **MiniMax H3**
 7. Pick the **h3** UI preset, the checkpoint, and **all three** of the text encoder, the video VAE and the audio VAE under **VAE / Text Encoder**
@@ -501,7 +501,7 @@ With the default range, a person or object turning on itself may "morph" instead
 - Give background sounds a moment and some weight - "At 3 seconds a train pulls in with a loud screech of brakes" is heard; "a train in the background" may not be. Use 20 steps when they matter
 - Music can be described like a producer would - genre, tempo and instruments, for example "a K-pop trap beat at 160 BPM with a heavy 808 bass, below the voices"
 - Try **Audio shift** 6 for a different delivery of the same line - neither value is better, they are different takes
-- Put dialogue in quotes after who says it, and keep it short for the clip length. MiniMax's [prompt guide](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/docs/VIDEO_PROMPT_WRITING_GUIDE_base_en.md) shows the layout the model was trained with, with each line as `<d>[English] ...</d>` after its speaker
+- Put dialogue in quotes after who says it, and keep it short for the clip length. MiniMax's [prompt guide](https://huggingface.co/MiniMaxAI/MiniMax-H3/resolve/main/docs/VIDEO_PROMPT_WRITING_GUIDE_base_en.md) shows the layout the model was trained with, with each line as `<d>[English] ...</d>` after its speaker
 - Describe what every person wears - a detail given to one person may be copied to the others
 - For several events, put them in order, give timings for long clips, and leave time for the last one
 - At CFG 1 the negative prompt is not used - say what you do not want in the prompt itself

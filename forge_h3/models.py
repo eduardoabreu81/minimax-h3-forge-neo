@@ -1,6 +1,7 @@
 """Read only safetensors headers; never deserialize a checkpoint to discover it."""
 
 import json
+import os
 import struct
 from dataclasses import dataclass
 from functools import lru_cache
@@ -84,9 +85,15 @@ def _read_header(path, size, mtime):
             prefix = stream.read(8)
             if len(prefix) != 8:
                 raise H3Error("Invalid safetensors header: missing length.")
+            name = os.path.basename(path)
+            if prefix.lstrip().startswith((b"<", b"{")):
+                raise H3Error(f"{name} is a web page, not a model: the download saved the page instead of the file. "
+                              "Download it again with the README link (a /resolve/ link) and check that its size "
+                              "matches the one on Hugging Face.")
             length = struct.unpack("<Q", prefix)[0]
             if not 2 <= length <= MAX_HEADER_BYTES or length > size - 8:
-                raise H3Error("Invalid or oversized safetensors header.")
+                raise H3Error(f"Invalid or oversized safetensors header in {name}: the file is damaged or not a "
+                              "safetensors model. Download it again.")
             header = json.loads(stream.read(length), object_pairs_hook=_unique_pairs)
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise H3Error(f"Cannot read safetensors header: {exc}") from exc
