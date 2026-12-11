@@ -256,7 +256,7 @@ Every prompt, the exact settings and the generation times - plus more clips, Fas
 ### 🖼️ MiniMax-H3-Image (Experimental)
 
 - MiniMax's **image model** of the H3 family: detailed stills from about 4 to 20 megapixels, from text or edited from pictures
-- Pick the **h3i** UI preset (H3-Image LCM, Simple, 6 steps, CFG 1, 2048x2048), then its checkpoint, **H3's text encoder** and **its own VAE** - no video VAE, no audio VAE
+- Pick the **MiniMax-H3-Image** UI preset (**h3i** on an older Forge Neo; H3-Image LCM, Simple, 6 steps, CFG 1, 2048x2048), then its checkpoint, **H3's text encoder** and **its own VAE** - no video VAE, no audio VAE
 - **Less VRAM:** P-H3-Image's text encoder (about 5 GB instead of 15 GB) can take the place of H3's. It is an experiment: the model was not released with it, but it gives good results in tests
 - The extension recognizes it from the files and sets **Output** to **Still image** by itself. Euler at 8 steps on the **H3-Image 8-step** schedule is a good alternative, a little closer to long prompts in our tests; Euler on Simple leaves grain
 - **Bigger is better:** 2048x2048 is the smallest size it is made for, and MiniMax gets its best results around 4096x4096. Forge's Width and Height sliders usually stop at 2048: [Resolution Plus](https://github.com/eduardoabreu81/sd-resolution-plus-neo) raises them to 8192 and adds presets by megapixels
@@ -274,7 +274,7 @@ Every prompt, the exact settings and the generation times - plus more clips, Fas
 ### 🖼️ P-H3-Image (Experimental)
 
 - PrunaAI's **image-only** version of H3: stills up to 8 megapixels, from text or edited from pictures
-- Pick the **ph3** UI preset (Euler, 8 steps, CFG 1, 2048x2048), then its checkpoint (or H3's FL2VA checkpoint with its LoRA), **its text encoder and its VAE** - no audio VAE. Forge remembers the checkpoint and files of each preset, so from then on **h3** and **ph3** switch the files too
+- Pick the **P-H3-Image** UI preset (**ph3** on an older Forge Neo; Euler, 8 steps, CFG 1, 2048x2048), then its checkpoint (or H3's FL2VA checkpoint with its LoRA), **its text encoder and its VAE** - no audio VAE. Forge remembers the checkpoint and files of each preset, so from then on **MiniMax H3** and **P-H3-Image** switch the files too
 - The extension recognizes P-H3-Image from the files and sets **Output** to **Still image** by itself; it always samples on its own schedule with both shifts at 1
 - **Editing** in img2img: the input image is `<Picture 1>`, the ImageStitch gallery the next ones. A short instruction ("put the hat from `<Picture 2>` on him") is sent as `Edit <Picture 1>. ...`, as in PrunaAI's workflow
 - **2 or 4 steps with pDMD** and **Regenerate 2K Detail** through Hires. fix, as for MiniMax-H3-Image above: Upscale by 2, a Latent upscaler, Width and Height at half the final size. Faces can change in the detail pass; a lower **Denoising strength** (0.5) keeps them closer
@@ -326,7 +326,7 @@ Every prompt, the exact settings and the generation times - plus more clips, Fas
 - Works with the Forge Neo model folders and the **VAE / Text Encoder** selector you already use
 - **Frames** takes the place of Batch Size and shows the length of the video
 - **Steps** stays the quality control, as with any model
-- The **h3** UI preset sets the sampler, schedule, steps, CFG and Shift
+- The **MiniMax H3** UI preset (**h3** on an older Forge Neo) sets the sampler, schedule, steps, CFG and Shift; a preset of your own made from it in Forge's **Presets Editor** works the same
 - A small **MiniMax H3** panel holds the video options, including an **Upscale** of the finished video with Forge's upscalers
 - Hires. fix and the Refiner, which do nothing for H3 video, are hidden while an H3 video checkpoint is selected; with MiniMax-H3-Image and P-H3-Image, Hires. fix stays and runs Regenerate 2K Detail
 
@@ -394,7 +394,7 @@ Every prompt, the exact settings and the generation times - plus more clips, Fas
 | Acc 8-Step LoRA, Ref2VA | [MiniMax-H3-Ref2VA-Acc-8Step_pruned_comfy](https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/loras/MiniMax-H3-Ref2VA-Acc-8Step_pruned_comfy.safetensors) (Kijai) | `models/Lora` |
 | Sol VAE (faster video decoding) | [minimax_h3_sol_vae_int8_convrot](https://huggingface.co/DeepBeepMeep/MiniMax-H3/resolve/main/minimax_h3/minimax_h3_sol_vae_int8_convrot.safetensors) (Wan2GP), in place of the video VAE | `models/VAE` |
 
-**P-H3-Image (experimental), for still images only** - from [PrunaAI/P-H3-Image-Comfy](https://huggingface.co/PrunaAI/P-H3-Image-Comfy/tree/main). In the **ph3** UI preset, select the checkpoint with **only** its text encoder and its VAE (no H3 text encoder, no audio VAE):
+**P-H3-Image (experimental), for still images only** - from [PrunaAI/P-H3-Image-Comfy](https://huggingface.co/PrunaAI/P-H3-Image-Comfy/tree/main). In the **P-H3-Image** UI preset (**ph3** on an older Forge Neo), select the checkpoint with **only** its text encoder and its VAE (no H3 text encoder, no audio VAE):
 
 | Part | File | Size | Folder |
 | :--- | :--- | :--- | :--- |
@@ -402,7 +402,7 @@ Every prompt, the exact settings and the generation times - plus more clips, Fas
 | Text encoder | [p-h3-image_text_encoder_int8_convrot](https://huggingface.co/PrunaAI/P-H3-Image-Comfy/resolve/main/text_encoders/p-h3-image_text_encoder_int8_convrot.safetensors), or `_bf16` | 5.1 GB | `models/text_encoder` |
 | VAE | [p-h3-image_vae_bf16](https://huggingface.co/PrunaAI/P-H3-Image-Comfy/resolve/main/vae/p-h3-image_vae_bf16.safetensors), or `_int8_convrot` | 5.6 GB | `models/VAE` |
 
-**MiniMax-H3-Image (experimental), for still images only** - from [Comfy-Org/MiniMax-H3-Image](https://huggingface.co/Comfy-Org/MiniMax-H3-Image/tree/main). In the **h3i** UI preset, select the checkpoint with **H3's text encoder** (the one above) and **its own VAE** - no video VAE, no audio VAE. To save VRAM, P-H3-Image's text encoder (above) can replace H3's, as an experiment:
+**MiniMax-H3-Image (experimental), for still images only** - from [Comfy-Org/MiniMax-H3-Image](https://huggingface.co/Comfy-Org/MiniMax-H3-Image/tree/main). In the **MiniMax-H3-Image** UI preset (**h3i** on an older Forge Neo), select the checkpoint with **H3's text encoder** (the one above) and **its own VAE** - no video VAE, no audio VAE. To save VRAM, P-H3-Image's text encoder (above) can replace H3's, as an experiment:
 
 | Part | File | Size | Folder |
 | :--- | :--- | :--- | :--- |
@@ -438,7 +438,7 @@ Instead of its checkpoint, H3's own `minimax_h3_fl2va` checkpoint with PrunaAI's
 | Qwen 3.5 9B | [qwen3.5_9b_int8_convrot](https://huggingface.co/Comfy-Org/Qwen3.5/resolve/main/text_encoders/qwen3.5_9b_int8_convrot.safetensors) (9.7 GB) | [minimax_h3_32b_pk_lora_qwen3.5_9b](https://huggingface.co/Alissonerdx/TE-PK-Minimax-H3/resolve/main/qwen3.5/minimax_h3_32b_pk_lora_qwen3.5_9b.safetensors) |
 
 6. **FFmpeg** writes the videos: if your machine has none, the extension installs it by itself when Forge starts. To use your own, keep it on the `PATH` or set its path in **Settings** → **MiniMax H3**
-7. Pick the **h3** UI preset, the checkpoint, and **all three** of the text encoder, the video VAE and the audio VAE under **VAE / Text Encoder**
+7. Pick the **MiniMax H3** UI preset (**h3** on an older Forge Neo), the checkpoint, and **all three** of the text encoder, the video VAE and the audio VAE under **VAE / Text Encoder**
 
 > [!Tip]
 > **On a 16 GB card**, start Forge Neo with **`--cuda-malloc`** (for example in `webui-user.bat`). Without it, the memory left behind by the text encoder is too fragmented for the checkpoint and the first step runs out of VRAM. With it, the smaller set ran a 3-second 640×384 clip without Never OOM; for longer or larger clips turn on **Never OOM Integrated**. See the [16 GB page](https://github.com/eduardoabreu81/minimax-h3-forge-neo/wiki/16-GB-Cards).
@@ -452,15 +452,15 @@ Instead of its checkpoint, H3's own `minimax_h3_fl2va` checkpoint with PrunaAI's
 
 | Setup | Sampler | Schedule type | Steps | CFG | Shift |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Regular** (the h3 preset) | Res Multistep | Simple | 20 | 1 | 12 |
+| **Regular** (the MiniMax H3 preset) | Res Multistep | Simple | 20 | 1 | 12 |
 | **Turbo LoRA** at weight 1 | Res Multistep | Simple | 8, or 12 with speech | 1 | 6 |
 | **FastH3** checkpoint | Res Multistep | Simple | 8 | 1 | 10 |
 | **Acc 8-Step LoRA** at weight 1 | **Euler** | Simple | 8 | 1 | 12 |
-| **P-H3-Image** (the ph3 preset) | **Euler** | not used (its own) | 8 | 1 | not used (1) |
-| **MiniMax-H3-Image** (the h3i preset) | H3-Image LCM | Simple | 6 | 1 | not used |
+| **P-H3-Image** (the P-H3-Image preset) | **Euler** | not used (its own) | 8 | 1 | not used (1) |
+| **MiniMax-H3-Image** (the MiniMax-H3-Image preset) | H3-Image LCM | Simple | 6 | 1 | not used |
 | **pDMD LoRA** at weight 1, either image model | **Euler** | not used (the LoRA's) | 2 or 4 | 1 | not used (12) |
 
-Start from the **h3** preset and change the steps and Shift by hand for a turbo LoRA or FastH3.
+Start from the **MiniMax H3** preset (**h3** on an older Forge Neo) and change the steps and Shift by hand for a turbo LoRA or FastH3, or keep them in Forge's **Presets Editor**, on that preset or saved as a new one (on an older Forge Neo, on the **H3** page of **Settings**).
 
 **Launch options** - two Forge Neo flags worth adding for H3. They go in `COMMANDLINE_ARGS`, in `webui-user.bat` on Windows or `webui-user.sh` on Linux, for example `set COMMANDLINE_ARGS=--cuda-malloc --use-ck-attention`:
 
@@ -481,7 +481,7 @@ More about both on the wiki: [16 GB Cards](https://github.com/eduardoabreu81/min
 
 With the default range, a person or object turning on itself may "morph" instead of rotating; starting at 0.50 keeps the motion of the regular result. With FastH3 the same switch turns on its own sparse attention.
 
-**Spectrum Integrated** - another 21-25%: turn it on and **keep its default settings**, with CFG 1 as the h3 preset sets. A bigger Cache Window skips more steps and changes the scene ([what it looks like](https://github.com/eduardoabreu81/minimax-h3-forge-neo/wiki/Bloopers#spectrum-with-a-bigger-cache-window)).
+**Spectrum Integrated** - another 21-25%: turn it on and **keep its default settings**, with CFG 1 as the MiniMax H3 preset sets. A bigger Cache Window skips more steps and changes the scene ([what it looks like](https://github.com/eduardoabreu81/minimax-h3-forge-neo/wiki/Bloopers#spectrum-with-a-bigger-cache-window)).
 
 **P-H3-Image** works best at **8 megapixels** (2912x2912, 3360x2496, 3872x2176...) and at 4 megapixels for edits (2048x2048, 2368x1760, 2720x1536...); PrunaAI's ComfyUI files peak at about 56 GB with the bf16 set and 21 GB with the w4a8 one.
 
