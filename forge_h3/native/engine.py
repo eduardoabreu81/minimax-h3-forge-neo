@@ -293,15 +293,26 @@ class MiniMaxH3Engine(ForgeDiffusionEngine):
         """The pictures the text encoder sees before the prompt as "<Picture i>": the references or the keyframes."""
         return list(self.references) if self.mode == "ref2va" else self.keyframe_images()
 
-    def set_shift(self, shift, *args, **kwargs):
-        # Forge Neo after d70373e also passes the size (width, height); H3's shift does not depend on it
+    def set_shift(self, shift, width=None, height=None, *args, **kwargs):
+        """The video flow shift, from Forge's Shift slider; returns the shift applied. Forge Neo after d70373e also
+        passes the size (width, height), which H3's shift does not depend on but Forge's own set_shift takes: since its
+        presets rewrite it requires the size and returns the shift it gave the predictor, and processing.py writes the
+        infotext's "Shift" ("Hires Shift" for the Hires. fix pass) from what this returns. An older Forge Neo returns
+        nothing and writes the slider's value there itself; before its Qwen-Image 2.1 update it took the shift alone,
+        so the size goes on only when the caller gave it."""
         shift = float(shift) if shift and shift > 0 else VIDEO_SHIFT
         if self.variant in STILL_VARIANTS:
             # the image models sample with both flow shifts at 1
             shift = ph3.SHIFT
-        super().set_shift(shift)
+        size = () if width is None and height is None else (width, height)
+        applied = super().set_shift(shift, *size, *args, **kwargs)
+        if applied is not None:
+            # what Forge gave the predictor (its automatic shift, for a model with a diffusers scheduler, could differ);
+            # the video stream follows the same schedule
+            shift = float(applied)
         self.video_shift = shift
         self.forge_objects.unet.model.diffusion_model.sigma_shift_video = shift
+        return shift
 
     def set_output_scale(self, scale) -> None:
         """Called by the script for every generation: 1 keeps the decoded still; 3/4, 2/3, 1/2 or 1/4 shrinks each side

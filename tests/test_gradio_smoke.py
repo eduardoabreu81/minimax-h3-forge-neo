@@ -194,6 +194,39 @@ class GradioSmoke(unittest.TestCase):
                 self.assertNotIn("value", leave[16])
                 ui.reset()
 
+    def test_preset_settings_with_the_preset_registry(self):
+        # Forge Neo's preset registry: the selected preset is a name, its values are the preset's own
+        from forge_h3 import ui
+
+        def preset(name, arch, sampler, scheduler, cfg, i2i_cfg=None):
+            def part(cfg):
+                return types.SimpleNamespace(sampler=sampler, scheduler=scheduler, step=8, cfg=cfg, shift=6.0)
+            return types.SimpleNamespace(name=name, arch=arch, t2i=part(cfg), hr=part(cfg),
+                                         i2i=part(cfg if i2i_cfg is None else i2i_cfg), fps=0)
+
+        h3 = preset("MiniMax H3", "h3", "Res Multistep", "Simple", 1.0)
+        turbo = preset("MiniMax H3 Turbo", "h3", "Euler", "Beta", 3.5, i2i_cfg=0.0)
+        ph3 = preset("P-H3-Image", "ph3", "Euler", "Simple", 1.0)
+        wan = preset("Wan 2.2", "wan", "Euler", "Simple", 5.0)
+        modules = types.ModuleType("modules")
+        modules.shared = types.SimpleNamespace(opts=types.SimpleNamespace(forge_preset="MiniMax H3 Turbo"))
+        forge = types.ModuleType("modules_forge")
+        forge.main_entry = types.SimpleNamespace(ALL_PRESETS={p.name: p for p in (h3, turbo, ph3, wan)},
+                                                 DEFAULTS={p.arch: p for p in (h3, ph3, wan)})
+        presets = types.ModuleType("modules_forge.presets")
+        presets.register_arch = lambda arch, preset: None
+        with patch.dict(sys.modules, {"modules": modules, "modules_forge": forge, "modules_forge.presets": presets}):
+            # the selected preset when it is of the h3 arch (a user's own), a CFG of 0 keeping the one on screen
+            self.assertEqual(ui.preset_settings("txt2img"), ("Euler", "Beta", 3.5))
+            self.assertEqual(ui.preset_settings("img2img"), ("Euler", "Beta", None))
+            # the files switching to P-H3-Image bring the ph3 arch's own preset
+            self.assertEqual(ui.preset_settings("txt2img", ui.PH3_PRESET), ("Euler", "Simple", 1.0))
+            # another arch selected: the h3 arch's own preset
+            modules.shared.opts.forge_preset = "Wan 2.2"
+            self.assertEqual(ui.preset_settings("txt2img"), ("Res Multistep", "Simple", 1.0))
+            # no preset of the arch at all: the reference workflows'
+            self.assertEqual(ui.preset_settings("txt2img", ui.H3I_PRESET), ("H3-Image LCM", "Simple", 1.0))
+
 
 if __name__ == "__main__":
     unittest.main()

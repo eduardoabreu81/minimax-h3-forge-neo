@@ -227,9 +227,80 @@ class FlowTests(unittest.TestCase):
 
     def test_set_shift_takes_the_size_newer_forge_passes(self):
         # Forge Neo after d70373e calls set_shift(shift=..., width=..., height=...)
-        self.engine.set_shift(shift=10.0, width=WIDTH, height=HEIGHT)
+        self.assertEqual(self.engine.set_shift(shift=10.0, width=WIDTH, height=HEIGHT), 10.0)
         dit = self.engine.forge_objects.unet.model.diffusion_model
         self.assertEqual((self.engine.predictor_shift, self.engine.video_shift, dit.sigma_shift_video), (10.0, 10.0, 10.0))
+        # and before it the shift alone; an empty slider falls back to the model's 12
+        self.assertEqual(self.engine.set_shift(0), 12.0)
+        self.assertEqual((self.engine.predictor_shift, dit.sigma_shift_video), (12.0, 12.0))
+
+    def test_set_shift_with_the_preset_registry(self):
+        # Forge Neo's presets rewrite: the base takes the size positionally, returns the shift it applied, and
+        # processing.py writes the infotext's "Shift" from the engine's return value
+        from forge_h3.contracts import PH3_IMAGE
+
+        seen = []
+
+        def set_shift(engine, shift, width, height):
+            seen.append((shift, width, height))
+            engine.predictor_shift = shift
+            return shift
+
+        base = type(self.engine).__mro__[1]
+        with patch.object(base, "set_shift", set_shift, create=True):
+            self.assertEqual(self.engine.set_shift(shift=6.0, width=WIDTH, height=HEIGHT), 6.0)
+            self.assertEqual(seen, [(6.0, WIDTH, HEIGHT)])
+            self.assertEqual(self.engine.set_shift(9.0, 1024, 576), 9.0)
+            self.assertEqual(seen[-1], (9.0, 1024, 576))
+            # the image models keep both flow shifts at 1, and the infotext says so
+            self.engine.variant = PH3_IMAGE
+            self.assertEqual(self.engine.set_shift(shift=12.0, width=WIDTH, height=HEIGHT), 1.0)
+            self.assertEqual(seen[-1], (1.0, WIDTH, HEIGHT))
+
+        def automatic(engine, shift, width, height):
+            # Forge's automatic shift (a diffusers scheduler, --automatic-shift) gives the predictor another one
+            engine.predictor_shift = 4.5
+            return 4.5
+
+        del self.engine.variant
+        with patch.object(base, "set_shift", automatic, create=True):
+            self.assertEqual(self.engine.set_shift(shift=12.0, width=WIDTH, height=HEIGHT), 4.5)
+        dit = self.engine.forge_objects.unet.model.diffusion_model
+        self.assertEqual((self.engine.video_shift, dit.sigma_shift_video), (4.5, 4.5))
+
+    def test_h3_shift_follows_the_preset_arch_in_both_preset_systems(self):
+        from forge_h3.native.presets import SHIFT
+
+        opts = sys.modules["modules.shared"].opts
+
+        def shift_for(preset, api_default=True):
+            opts.forge_preset = preset
+            p = Txt2Img()
+            if api_default:
+                p.is_api, p.distilled_cfg_scale = True, integration.API_DEFAULT_DISTILLED_CFG
+            else:
+                p.distilled_cfg_scale = 9.0
+            integration.before_process(p, "Video", True)
+            p.sd_model = self.engine
+            integration.process(p)
+            return p.distilled_cfg_scale
+
+        # the tables: forge_preset is the arch, the Shift the h3_t2i_dcfg option
+        opts.h3_t2i_dcfg = 8.0
+        self.assertEqual((shift_for("h3"), shift_for("h3", api_default=False), shift_for("wan")), (8.0, 9.0, SHIFT))
+        del opts.h3_t2i_dcfg
+        self.assertEqual(shift_for("h3"), SHIFT)
+
+        # the registry: forge_preset is a name, and a user's own preset of the h3 arch counts as the h3 one
+        forge = sys.modules["modules_forge"]
+        forge.presets.register_arch = lambda arch, preset: None
+        part = types.SimpleNamespace(sampler="Res Multistep", scheduler="Simple", step=8, cfg=1.0, shift=6.0)
+        forge.main_entry.ALL_PRESETS = {
+            "MiniMax H3 Turbo": types.SimpleNamespace(name="MiniMax H3 Turbo", arch="h3", t2i=part, hr=part, i2i=part),
+            "Wan 2.2": types.SimpleNamespace(name="Wan 2.2", arch="wan", t2i=part, hr=part, i2i=part)}
+        self.assertEqual((shift_for("MiniMax H3 Turbo"), shift_for("MiniMax H3 Turbo", api_default=False)), (6.0, 9.0))
+        # outside it, or with a name Forge does not have (the old arch name too), H3 keeps its own
+        self.assertEqual((shift_for("Wan 2.2"), shift_for("h3")), (SHIFT, SHIFT))
 
     def test_audio_shift_reaches_the_model_and_the_infotext(self):
         p = Txt2Img()

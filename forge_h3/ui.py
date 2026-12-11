@@ -36,11 +36,12 @@ PRESET_DEFAULTS = {H3_PRESET: ("Res Multistep", "Simple"), PH3_PRESET: ("Euler",
 VARIANT_PRESETS = {H3: H3_PRESET, PH3_IMAGE: PH3_PRESET, H3_IMAGE: H3I_PRESET}
 STILL_STATUS = {
     PH3_IMAGE: ("P-H3-Image makes still images: from text, or in img2img an edit of the input image with the gallery "
-                "pictures as references. Use Euler, 8 steps and CFG 1 (the ph3 preset)."),
+                "pictures as references. Use Euler, 8 steps and CFG 1 (the P-H3-Image UI preset, ph3 on an older "
+                "Forge Neo)."),
     H3_IMAGE: ("MiniMax-H3-Image makes still images: from text, or in img2img an edit of the input image with up to 15 "
-               "gallery pictures as references. Use the H3-Image LCM sampler, Simple, 6 steps and CFG 1 (the h3i "
-               "preset), at 2048x2048 or more; with Euler or Heun, use an H3-Image schedule (8-step, or 8-step softer "
-               "for a smoother picture)."),
+               "gallery pictures as references. Use the H3-Image LCM sampler, Simple, 6 steps and CFG 1 (the "
+               "MiniMax-H3-Image UI preset, h3i on an older Forge Neo), at 2048x2048 or more; with Euler or Heun, use "
+               "an H3-Image schedule (8-step, or 8-step softer for a smoother picture)."),
 }
 NATIVE_CONTROLS = ("batch_size", "batch_count", "sampling", "scheduler", "cfg_scale")
 # Forge's InputAccordions that do nothing for H3 video, by elem_id after the tab: Hires. fix, and the Refiner when
@@ -290,8 +291,9 @@ class Panel:
             if entering:
                 saved["native"] = [dict(config, value=value) for config, value in zip(defaults, values)]
                 if preset_value is not None:
-                    from modules_forge.presets import is_video
-                    saved["native"][0].update(preset_frame_view(is_video(preset_value), values[0]))
+                    # the UI Preset dropdown holds the preset's name with Forge Neo's preset registry, its arch before
+                    from .native.presets import preset_fps
+                    saved["native"][0].update(preset_frame_view(preset_fps(preset_value), values[0]))
             summary = ""
             ref2va = False
             variant = None
@@ -377,19 +379,21 @@ class Panel:
 
 
 def preset_settings(tab, preset=H3_PRESET):
-    """The sampler, schedule and CFG saved for the h3 (or ph3) preset in Settings, which start from the reference
-    workflows' (every Forge sampler and schedule works); a CFG of 0 there keeps the current one (None), as Forge's
-    presets do."""
+    """The sampler, schedule and CFG of the h3 (ph3, h3i) arch's UI preset, which start from the reference workflows'
+    (every Forge sampler and schedule works): with Forge Neo's preset registry those of the selected preset when it is
+    of that arch, else of the arch's own preset, as the Presets Editor keeps them (native/presets.py preset_name);
+    before it, the ones saved for the preset in Settings. A CFG of 0 keeps the current one (None), as Forge's presets
+    do."""
     kind = "i2i" if tab == "img2img" else "t2i"
     try:
-        from modules import shared
-        opts = shared.opts
+        from .native.presets import preset_name, preset_values
+        values = preset_values(kind, preset_name(preset))
     except (ImportError, AttributeError):
-        opts = None
+        values = {}
     default_sampler, default_scheduler = PRESET_DEFAULTS[preset]
-    sampler = getattr(opts, f"{preset}_{kind}_sampler", None) or default_sampler
-    scheduler = getattr(opts, f"{preset}_{kind}_scheduler", None) or default_scheduler
-    cfg = getattr(opts, f"{preset}_{kind}_cfg", None)
+    sampler = values.get("sampler") or default_sampler
+    scheduler = values.get("scheduler") or default_scheduler
+    cfg = values.get("cfg")
     if cfg is None:
         cfg = 1.0
     return sampler, scheduler, cfg if cfg > 0 else None

@@ -519,8 +519,6 @@ def process(p, blank=False, blank_from=blank_reference.DEFAULT_START, blank_to=b
         return
     if not getattr(p.sd_model, "is_h3", False):
         raise H3Error("Forge did not load the H3 model. Check the VAE / Text Encoder selection and the console.")
-    from modules import shared
-
     from .native import lora_keys
 
     # Forge loads this generation's LoRAs after the scripts' process(): diffusers-named ones (Wan2GP's pDMD) need the
@@ -586,16 +584,18 @@ def process(p, blank=False, blank_from=blank_reference.DEFAULT_START, blank_to=b
     p.extra_generation_params.update({"H3 First frame": True} if request.first_frame else {})
     p.extra_generation_params.update({"H3 Last frame": True} if request.last_frame else {})
 
-    from .native.presets import PRESET, SHIFT
+    from .native.presets import PRESET, SHIFT, preset_arch, preset_values
     if request.variant in STILL_VARIANTS:
         # Forge hands this to the engine's set_shift; the image models keep both flow shifts at 1
         p.distilled_cfg_scale = PH3_SHIFT
-    elif getattr(shared.opts, "forge_preset", None) != PRESET:
-        # outside the h3 preset the slider is another model's Distilled CFG; keep H3's own shift (and infotext)
+    elif preset_arch() != PRESET:
+        # outside a preset of the h3 arch the slider is another model's Distilled CFG; keep H3's own shift (and
+        # infotext). The selected preset is a name with Forge Neo's preset registry ("MiniMax H3", or a user's own)
         p.distilled_cfg_scale = SHIFT
     elif getattr(p, "is_api", False) and p.distilled_cfg_scale == API_DEFAULT_DISTILLED_CFG:
         # an API request that leaves distilled_cfg_scale out gets Forge's Flux default; use the preset's Shift
-        p.distilled_cfg_scale = getattr(shared.opts, f"{PRESET}_t2i_dcfg", SHIFT)
+        shift = preset_values("t2i").get("shift")
+        p.distilled_cfg_scale = SHIFT if shift is None else shift
     p.extra_generation_params.update({"H3 Frames": request.frames, "H3 FPS": FPS,
                                       "H3 Audio": request.include_audio, "H3 Output": request.output})
     if request.audio_shift != AUDIO_SHIFT and request.variant not in STILL_VARIANTS:

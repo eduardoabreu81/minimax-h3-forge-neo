@@ -6,6 +6,8 @@
     presets.register, so they match every other preset (as in the Qwen-Image 2.1 extension).
 Forge keeps a checkpoint and VAE / Text Encoder selection per preset, so "h3" (video), "ph3" (P-H3-Image stills) and
 "h3i" (MiniMax-H3-Image stills) switch between their sets of files in one click; the files still decide the variant.
+The rest of the extension reads the selected preset through preset_arch, preset_name, preset_values and preset_fps,
+which answer the same way in both systems.
 
 Frames are left out on purpose: Forge's video presets step the Frames slider by the frame rate, while H3 needs its
 17n + 5 grid, which the H3 panel sets when an H3 checkpoint is selected.
@@ -80,9 +82,110 @@ def _is_preset_option(key: str) -> bool:
     return any(key.startswith(f"{name}_") or key.endswith(f"_{name}") for name in PRESETS)
 
 
+def _forge_presets():
+    # looked up at every call rather than kept from the import, so the answer is always the running Forge's
+    from modules_forge import presets as forge_presets
+
+    return forge_presets
+
+
 def uses_registry() -> bool:
     """Whether this Forge Neo has the preset registry (register_arch) rather than the per-architecture tables."""
-    return hasattr(presets, "register_arch")
+    return hasattr(_forge_presets(), "register_arch")
+
+
+# The selected UI preset, as Forge keeps it in shared.opts.forge_preset and the UI Preset dropdown (#forge_ui_preset)
+# shows it: with the registry, the preset's name ("MiniMax H3", or a user's own "MiniMax H3 Turbo"), whose arch is a
+# field of the preset; before it, the name was the arch ("h3"). The helpers below take that name, or the selected one
+# when it is left out, and work out the rest in either system.
+
+# the options of the per-architecture tables for each part of a preset: txt2img, its Hires. fix, img2img
+_TABLE_PARTS = {"t2i": "t2i", "hr": "t2i_hr", "i2i": "i2i"}
+# the keys preset_values returns, and the option (tables) or Sampling field (registry) each comes from
+_VALUE_KEYS = {"sampler": ("sampler", "sampler"), "scheduler": ("scheduler", "scheduler"), "steps": ("step", "step"),
+               "cfg": ("cfg", "cfg"), "shift": ("dcfg", "shift")}
+
+
+def _selected(name: str | None) -> str:
+    if name is None:
+        from modules import shared
+
+        name = getattr(shared.opts, "forge_preset", None)
+    return name or ""
+
+
+def _registry_presets() -> tuple[dict, dict]:
+    """Forge's presets by name and its default preset of each arch, read at call time: main_entry rebinds both
+    globals at every UI build (make_checkpoint_manager_ui)."""
+    from modules_forge import main_entry
+
+    return getattr(main_entry, "ALL_PRESETS", None) or {}, getattr(main_entry, "DEFAULTS", None) or {}
+
+
+def preset_arch(name: str | None = None) -> str:
+    """The arch of a UI preset ("h3", "ph3", "h3i", "wan"...), by the name the UI Preset dropdown shows; the selected
+    preset when name is left out. With the registry, "" for a name Forge does not have; before it, the name itself."""
+    name = _selected(name)
+    if not uses_registry():
+        return name
+    preset = _registry_presets()[0].get(name)
+    return str(getattr(preset, "arch", "") or "") if preset is not None else ""
+
+
+def preset_name(arch: str) -> str:
+    """The UI preset to read an arch's values from: the selected one when it is of that arch (a user's own "MiniMax H3
+    Turbo" too), else the one Forge loaded for it by default, under its name, so that the changes made to it in the
+    Presets Editor count; any preset of the arch after that, and "" when there is none. Before the registry, the arch
+    itself, which was the name."""
+    if not uses_registry():
+        return arch
+    try:
+        selected = _selected(None)
+    except (ImportError, AttributeError):
+        selected = ""
+    all_presets, defaults = _registry_presets()
+    if selected and getattr(all_presets.get(selected), "arch", None) == arch:
+        return selected
+    default = getattr(defaults.get(arch), "name", None)
+    if default in all_presets:
+        return default
+    return next((name for name, preset in all_presets.items() if getattr(preset, "arch", None) == arch), "")
+
+
+def preset_values(kind: str = "t2i", name: str | None = None) -> dict:
+    """The sampler, scheduler, steps, cfg and shift a UI preset sets for one part, "t2i" (txt2img), "hr" (its Hires.
+    fix) or "i2i" (img2img); the selected preset when name is left out. With the registry they are the preset's own
+    values (preset.t2i, preset.hr, preset.i2i), and {} for a name Forge does not have. Before it they are the options of
+    Settings' preset page ({arch}_t2i_sampler, {arch}_t2i_hr_step, {arch}_i2i_dcfg...), None for one the preset does
+    not have (no Hires. sampler, no shift without the Shift slider), and {} when it has none of them. Either way a
+    steps or cfg of 0 means "keep the one on screen", as Forge's presets do."""
+    name = _selected(name)
+    if uses_registry():
+        part = getattr(_registry_presets()[0].get(name), kind, None)
+        if part is None:
+            return {}
+        return {key: getattr(part, field, None) for key, (_, field) in _VALUE_KEYS.items()}
+    from modules import shared
+
+    prefix = f"{name}_{_TABLE_PARTS[kind]}"
+    values = {key: getattr(shared.opts, f"{prefix}_{option}", None) for key, (option, _) in _VALUE_KEYS.items()}
+    return values if any(value is not None for value in values.values()) else {}
+
+
+def preset_fps(name: str | None = None) -> int:
+    """The frame rate of a video UI preset, which makes Batch Size the Frames slider (stepped by it), and 0 or 1 for an
+    image preset; the selected preset when name is left out. With the registry, preset.fps, or that of the arch's
+    default preset when the preset leaves it at 0, as Forge's own preset switch does (main_entry.on_preset_change);
+    before it, presets.is_video."""
+    name = _selected(name)
+    if not uses_registry():
+        return int(_forge_presets().is_video(name))
+    all_presets, defaults = _registry_presets()
+    preset = all_presets.get(name)
+    if preset is None:
+        return 0
+    default = defaults.get(getattr(preset, "arch", None), preset)
+    return int(getattr(preset, "fps", 0) or getattr(default, "fps", 0) or 0)
 
 
 def _preset(arch: str, name: str, sampler: str, scheduler: str, steps: int, cfg: float, size: int = 0,
