@@ -381,7 +381,7 @@ class Panel:
 def preset_settings(tab, preset=H3_PRESET):
     """The sampler, schedule and CFG of the h3 (ph3, h3i) arch's UI preset, which start from the reference workflows'
     (every Forge sampler and schedule works): with Forge Neo's preset registry those of the selected preset when it is
-    of that arch, else of the arch's own preset, as the Presets Editor keeps them (native/presets.py preset_name);
+    of that arch, else of the arch's own preset, as the Preset Editor keeps them (native/presets.py preset_name);
     before it, the ones saved for the preset in Settings. A CFG of 0 keeps the current one (None), as Forge's presets
     do."""
     kind = "i2i" if tab == "img2img" else "t2i"

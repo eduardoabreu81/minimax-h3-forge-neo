@@ -1,7 +1,7 @@
 """The "h3", "ph3" and "h3i" UI presets, added at runtime, in whichever preset system the installed Forge Neo has:
   - the preset registry (Forge Neo's presets rewrite): presets are JSON files, and an extension adds an architecture
     with register_arch from on_ui_settings, since Forge clears them before every UI build. The presets then show in
-    the Presets Editor, where the user can change them (user.json keeps the changes);
+    the Preset Editor, where the user can change them (user.json keeps the changes);
   - before it: PresetArch gains a member each and the presets' options are registered through Forge Neo's own
     presets.register, so they match every other preset (as in the Qwen-Image 2.1 extension).
 Forge keeps a checkpoint and VAE / Text Encoder selection per preset, so "h3" (video), "ph3" (P-H3-Image stills) and
@@ -135,7 +135,7 @@ def preset_arch(name: str | None = None) -> str:
 def preset_name(arch: str) -> str:
     """The UI preset to read an arch's values from: the selected one when it is of that arch (a user's own "MiniMax H3
     Turbo" too), else the one Forge loaded for it by default, under its name, so that the changes made to it in the
-    Presets Editor count; any preset of the arch after that, and "" when there is none. Before the registry, the arch
+    Preset Editor count; any preset of the arch after that, and "" when there is none. Before the registry, the arch
     itself, which was the name."""
     if not uses_registry():
         return arch

@@ -326,7 +326,7 @@ Every prompt, the exact settings and the generation times - plus more clips, Fas
 - Works with the Forge Neo model folders and the **VAE / Text Encoder** selector you already use
 - **Frames** takes the place of Batch Size and shows the length of the video
 - **Steps** stays the quality control, as with any model
-- The **MiniMax H3** UI preset (**h3** on an older Forge Neo) sets the sampler, schedule, steps, CFG and Shift; a preset of your own made from it in Forge's **Presets Editor** works the same
+- The **MiniMax H3** UI preset (**h3** on an older Forge Neo) sets the sampler, schedule, steps, CFG and Shift; a preset of your own made from it in Forge's **Preset Editor** works the same
 - A small **MiniMax H3** panel holds the video options, including an **Upscale** of the finished video with Forge's upscalers
 - Hires. fix and the Refiner, which do nothing for H3 video, are hidden while an H3 video checkpoint is selected; with MiniMax-H3-Image and P-H3-Image, Hires. fix stays and runs Regenerate 2K Detail
 
@@ -460,7 +460,7 @@ Instead of its checkpoint, H3's own `minimax_h3_fl2va` checkpoint with PrunaAI's
 | **MiniMax-H3-Image** (the MiniMax-H3-Image preset) | H3-Image LCM | Simple | 6 | 1 | not used |
 | **pDMD LoRA** at weight 1, either image model | **Euler** | not used (the LoRA's) | 2 or 4 | 1 | not used (12) |
 
-Start from the **MiniMax H3** preset (**h3** on an older Forge Neo) and change the steps and Shift by hand for a turbo LoRA or FastH3, or keep them in Forge's **Presets Editor**, on that preset or saved as a new one (on an older Forge Neo, on the **H3** page of **Settings**).
+Start from the **MiniMax H3** preset (**h3** on an older Forge Neo) and change the steps and Shift by hand for a turbo LoRA or FastH3, or keep them in Forge's **Preset Editor**, on that preset or saved as a new one (on an older Forge Neo, on the **H3** page of **Settings**).
 
 **Launch options** - two Forge Neo flags worth adding for H3. They go in `COMMANDLINE_ARGS`, in `webui-user.bat` on Windows or `webui-user.sh` on Linux, for example `set COMMANDLINE_ARGS=--cuda-malloc --use-ck-attention`:
 
