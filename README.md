@@ -7,7 +7,7 @@
 <div align="center">
 
 [![Forge Neo](https://img.shields.io/badge/Forge-Neo-blue)](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo)
-[![Version](https://img.shields.io/badge/Version-0.14.1-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
+[![Version](https://img.shields.io/badge/Version-0.14.2-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
 ![Status](https://img.shields.io/badge/Status-Work_in_progress-orange)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-green)](LICENSE)
 
@@ -45,6 +45,11 @@ Generate **videos with sound** with **[MiniMax H3](https://github.com/MiniMax-AI
 ---
 
 ## 🆕 What's New
+
+### v0.14.2 - Direct Download Links
+
+- **Download links save the model, not a web page** - the model links in the README opened the Hugging Face page of each file, so "Save link as" stored that page under the model's name and loading failed with "header too large"; they now download the file itself ([#16](https://github.com/eduardoabreu81/minimax-h3-forge-neo/issues/16), thanks to [@Island-of-Yiaros](https://github.com/Island-of-Yiaros))
+- **Clearer error for a broken download** - when a model file is a saved web page or a damaged file, the message now names the file and says to download it again
 
 ### v0.14.1 - Wan2GP's Image VAE and Quanto Text Encoder
 
