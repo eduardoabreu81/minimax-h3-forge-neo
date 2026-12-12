@@ -13,6 +13,11 @@ import torch
 IDENTITY_KEYS = ("video_patch_proj.weight", "condition_proj.weight")
 AUDIO_KEY = "audio_patch_proj.weight"
 
+# the huggingface_guess model this extension's detection names. Not ComfyUI's "minimax_h3": Forge Neo's own MiniMax-H3
+# support (Haoming02/sd-webui-forge-classic#1715) registers that name ahead of this extension's model in
+# model_list.models, and the first match takes the checkpoint
+IMAGE_MODEL = "forge_h3"
+
 
 def shape_of(value):
     # a torch tensor, or a safetensors header entry {"dtype", "shape", "data_offsets"}
@@ -86,7 +91,7 @@ def detect(state_dict, key_prefix="", metadata=None):
 
     keys = list(state_dict.keys())
     audio = f"{key_prefix}{AUDIO_KEY}" in state_dict
-    config = {"image_model": "minimax_h3"}
+    config = {"image_model": IMAGE_MODEL}
     config["num_layers"] = count_blocks(keys, f"{key_prefix}blocks.")
     config["token_refiner_num_layers"] = count_blocks(keys, f"{key_prefix}token_refiner.blocks.")
     config["hidden_size"] = shape("video_patch_proj.weight")[0]

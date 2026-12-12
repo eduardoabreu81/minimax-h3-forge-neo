@@ -20,7 +20,7 @@ from . import platos_key
 # Forge Neo's copy of Qwen 3.5's tokenizer (the one MOSS-Image's text encoder uses)
 DONOR_TOKENIZER = os.path.join("OpenMOSS-Team", "MOSS-Image-SFT", "tokenizer")
 # the 32B encoder's first-position sink, for keys that do not carry their own (platos_key.restore_sink)
-SINK_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "huggingface", "MiniMax-H3", "token0_sink.safetensors")
+SINK_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "huggingface", "H3", "token0_sink.safetensors")
 MISSING_FORGE = ("[MiniMax H3] this Forge Neo has no Qwen 3.5 language model (backend/nn/llm/llama.py Qwen35Transformer): "
                  "update Forge Neo to use a Plato's Key text encoder.")
 

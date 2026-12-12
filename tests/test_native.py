@@ -68,6 +68,37 @@ class CheckpointLayoutTests(unittest.TestCase):
                 self.assertEqual(config["num_layers"], 50)
                 self.assertEqual("adaln_curve_grid" in config, "pruned" in name)
 
+    def test_forge_native_minimax_models_do_not_take_the_checkpoint(self):
+        # huggingface_guess.BASE.matches: every key of the class's unet_config equal in the detected config. Forge
+        # Neo's own MiniMaxH3 / MiniMaxH3Image (Haoming02/sd-webui-forge-classic#1715) sit ahead of this extension's
+        # model in model_list.models, so neither may match what this extension detects
+        from forge_h3.native.detect import IMAGE_MODEL, detect
+
+        def matches(unet_config, detected):
+            return all(k in detected and detected[k] == v for k, v in unet_config.items())
+
+        native = ({"image_model": "minimax_h3"}, {"image_model": "minimax_h3_image"})
+        for name in DIT_FILES:
+            with self.subTest(name):
+                config = detect(self.headers[name])
+                self.assertTrue(matches({"image_model": IMAGE_MODEL}, config))
+                self.assertFalse(any(matches(unet_config, config) for unet_config in native))
+
+    def test_config_folder_name_trips_no_forge_feature(self):
+        # Forge Neo's loader turns features on by substrings of the repo name (huggingface_repo, an absolute path here)
+        import importlib
+        import sys
+        from unittest.mock import patch
+
+        import forge_stubs
+        with patch.dict(sys.modules, forge_stubs.engine_modules()):
+            sys.modules.pop("forge_h3.native.model", None)
+            model = importlib.import_module("forge_h3.native.model")
+        folder = Path(model.CONFIG_DIR).name
+        self.assertTrue((Path(model.CONFIG_DIR) / "model_index.json").is_file())
+        for flag in ("MiniMax", "Qwen-Image-2.1", "klein", "Wan", "PiD", "Anima", "Krea-2", "MOSS-Image"):
+            self.assertNotIn(flag, folder)
+
     def test_detection_ignores_other_models(self):
         from forge_h3.native.detect import detect
         self.assertIsNone(detect(self.headers["minimax_h3_video_vae_fp16"]))

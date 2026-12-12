@@ -30,7 +30,7 @@ from forge_h3.native import platos_key as pk
 
 FIXTURES = Path(__file__).parent / "fixtures"
 FORGE = os.environ.get("FORGE_NEO_DIR", "")
-H3_TOKENIZER = Path(__file__).resolve().parents[1] / "forge_h3" / "native" / "huggingface" / "MiniMax-H3" / "tokenizer"
+H3_TOKENIZER = Path(__file__).resolve().parents[1] / "forge_h3" / "native" / "huggingface" / "H3" / "tokenizer"
 
 
 def headers(name="pk_headers.json.gz"):

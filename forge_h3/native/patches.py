@@ -108,7 +108,8 @@ def _hook_detection() -> None:
     original = detection.detect_unet_config
 
     def detect_unet_config(state_dict, key_prefix, *args, **kwargs):
-        dit_config = model.detect(state_dict, key_prefix)
+        # a Forge Neo with native MiniMax-H3 support hands the file's metadata over (a PDD build's config)
+        dit_config = model.detect(state_dict, key_prefix, kwargs.get("metadata"))
         if dit_config is not None:
             return dit_config
         return original(state_dict, key_prefix, *args, **kwargs)
