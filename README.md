@@ -7,7 +7,7 @@
 <div align="center">
 
 [![Forge Neo](https://img.shields.io/badge/Forge-Neo-blue)](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo)
-[![Version](https://img.shields.io/badge/Version-0.15.0-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
+[![Version](https://img.shields.io/badge/Version-0.15.1-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
 ![Status](https://img.shields.io/badge/Status-Work_in_progress-orange)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-green)](LICENSE)
 
@@ -45,6 +45,10 @@ Generate **videos with sound** with **[MiniMax H3](https://github.com/MiniMax-AI
 ---
 
 ## 🆕 What's New
+
+### v0.15.1 - Ready For Forge Neo's Own MiniMax-H3
+
+- **Ready for Forge Neo's own MiniMax-H3 support** - Forge Neo is getting built-in MiniMax-H3 support ([#1715](https://github.com/Haoming02/sd-webui-forge-classic/pull/1715)). Once it lands, your H3, P-H3-Image and MiniMax-H3-Image checkpoints keep loading through the extension, so I2V, FL2V, Ref2VA, Fun Control, the alternative formats and every other extension option stay available instead of the checkpoint failing to load or silently losing them
 
 ### v0.15.0 - Forge Neo's New Presets
 
