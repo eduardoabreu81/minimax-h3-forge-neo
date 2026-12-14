@@ -7,7 +7,7 @@
 <div align="center">
 
 [![Forge Neo](https://img.shields.io/badge/Forge-Neo-blue)](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo)
-[![Version](https://img.shields.io/badge/Version-0.15.1-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
+[![Version](https://img.shields.io/badge/Version-0.15.2-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
 ![Status](https://img.shields.io/badge/Status-Work_in_progress-orange)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-green)](LICENSE)
 
@@ -45,6 +45,10 @@ Generate **videos with sound** with **[MiniMax H3](https://github.com/MiniMax-AI
 ---
 
 ## 🆕 What's New
+
+### v0.15.2 - Clearer Messages
+
+- **Error messages say what to do, without promises** - Batch Count above 1, a mask in img2img and the NVFP4 AWQ text encoder now get a plain message with the fix ("H3 makes one video per run: set Batch Count to 1", "H3 does not inpaint: remove the mask..."), instead of "currently", "not implemented" or "yet"
 
 ### v0.15.1 - Ready For Forge Neo's Own MiniMax-H3
 
