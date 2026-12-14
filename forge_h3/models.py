@@ -447,7 +447,7 @@ def resolve_components(dit_path, module_paths):
         return _ph3_components(resolved, platos_key)
     if not platos_key and "text_encoder" in resolved and resolved["text_encoder"].quantization == "nvfp4":
         # Forge Neo loads it without a warning, but the conditioning comes out wrong (a prompt for a bird gave a dog)
-        raise H3Error("The NVFP4 AWQ text encoder does not encode prompts correctly in Forge Neo yet. Select qwen3vl_32b_minimax_h3_int8_convrot or the bf16 text encoder.")
+        raise H3Error("The NVFP4 AWQ text encoder does not encode prompts correctly in Forge Neo. Select qwen3vl_32b_minimax_h3_int8_convrot or the bf16 text encoder.")
     experimental = _ph3_text_encoder(resolved) or platos_key
     for role in ("text_encoder", "video_vae", "audio_vae"):
         if role not in resolved:
@@ -567,7 +567,7 @@ def _h3_image_components(resolved, platos_key=""):
         parts.append("P-H3-Image VAE")
     experimental = " + ".join(([platos_key] if platos_key else []) + parts)
     if not platos_key and "text_encoder" in resolved and resolved["text_encoder"].quantization == "nvfp4":
-        raise H3Error("The NVFP4 AWQ text encoder does not encode prompts correctly in Forge Neo yet. Select qwen3vl_32b_minimax_h3_int8_convrot or the bf16 text encoder.")
+        raise H3Error("The NVFP4 AWQ text encoder does not encode prompts correctly in Forge Neo. Select qwen3vl_32b_minimax_h3_int8_convrot or the bf16 text encoder.")
     for role in ("text_encoder", "h3i_vae"):
         if role not in resolved:
             raise H3Error(f"Select the {'H3 text encoder' if role == 'text_encoder' else ROLE_LABELS[role]} in Forge's "

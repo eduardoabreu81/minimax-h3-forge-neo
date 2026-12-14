@@ -69,11 +69,11 @@ def module_paths(values):
 
 def validate_processing(p):
     if getattr(p, "n_iter", 1) != 1:
-        raise H3Error("H3 currently supports Batch Count = 1. Frames determines video length.")
+        raise H3Error("H3 makes one video per run: set Batch Count to 1. Frames sets the length.")
     if getattr(p, "restore_faces", False):
         raise H3Error("Disable Restore faces for H3 generation.")
     if getattr(p, "image_mask", None) is not None:
-        raise H3Error("H3 inpainting is not implemented. Use the regular img2img image input.")
+        raise H3Error("H3 does not inpaint: remove the mask and use the plain img2img image input.")
     if (getattr(p, "subseed_strength", 0) > 0 or getattr(p, "seed_resize_from_w", -1) > 0
             or getattr(p, "seed_resize_from_h", -1) > 0):
         raise H3Error("Disable variation seed and seed resize for H3.")
