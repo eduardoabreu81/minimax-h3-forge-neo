@@ -8,26 +8,19 @@ vision block per pair of frames sampled at 2 FPS, a kept soundtrack being the "<
 "<Audio j>: " for the audio clips. Every text segment is tokenized on its own, as ComfyUI does.
 """
 
-import re
-
 import torch
 from backend.args import dynamic_args
 from backend.text_processing import emphasis
 from backend.text_processing._comfy import EMBEDDINGS, INF, SDClipModel, SDTokenizer
 
+from .layout import prompt_memory
+from .ph3 import HIDDEN_STATES, edit_prompt
+
 PAD = 151643
 VISION_START = 151652
 VISION_END = 151653
-# P-H3-Image: with pictures a short instruction edits <Picture 1>; one that names the picture to edit, or an edit brief
-# from its prompt upsampler, is encoded as it is (ComfyUI PH3ImageConditioning)
-PH3_EDIT = "Edit <Picture 1>. {}"
 # MiniMax-H3-Image labels the pictures before the prompt "Picture 1: " (ComfyUI MiniMaxH3ImageConditioning)
 H3_IMAGE_PICTURE_LABEL = "Picture {}: "
-PH3_EDIT_VERBATIM = re.compile(r"\s*(Edit <Picture \d+>|subject_definitions:)")
-
-
-def edit_prompt(text: str) -> str:
-    return text.strip() if PH3_EDIT_VERBATIM.match(text) else PH3_EDIT.format(text)
 
 
 class VisionSpanClipModel(SDClipModel):
@@ -62,6 +55,12 @@ class MiniMaxH3TextEngine:
     @property
     def emphasis(self) -> "emphasis.Emphasis":
         return emphasis.EmphasisNone()
+
+    def working_memory(self, pictures: list[tuple[int, int]], video_blocks: list[tuple[int, int]]) -> int:
+        """The memory one prompt pass needs next to this encoder's weights: its own sizes, the 32B's or the 4B's."""
+        encoder = self.text_encoder.transformer
+        kept = len(HIDDEN_STATES) if hasattr(encoder, "text_connector") else 0
+        return prompt_memory(pictures, video_blocks, encoder.model.config.hidden_size, encoder.model.config.intermediate_size, kept)
 
     def tokenize(self, texts: str | list[str]) -> EMBEDDINGS | list[EMBEDDINGS]:
         return self.tokenizer.tokenizer(texts, add_special_tokens=False)["input_ids"]
@@ -176,6 +175,9 @@ class PlatosKeyTextEngine(MiniMaxH3TextEngine):
                 cache[line] = torch.cat([z, z], dim=-2) if plain_too and images else z
             zs.extend(cache[line])
         return zs
+
+    def working_memory(self, pictures, video_blocks) -> int:
+        return prompt_memory([], [])  # the pictures never enter this prompt
 
     def donor_tokens(self, text: str) -> tuple[list[list[tuple]], list[int] | None]:
         from .platos_key import forced_segmentation

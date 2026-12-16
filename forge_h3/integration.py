@@ -8,7 +8,7 @@ import json
 from fractions import Fraction
 from pathlib import Path
 
-from . import blank_reference, detail, keyframes, references
+from . import blank_reference, detail, frame_line, keyframes, references
 from . import upscale as upscale_module
 from .contracts import (
     AUDIO_SHIFT,
@@ -33,6 +33,8 @@ API_DEFAULT_DISTILLED_CFG = 3.5
 # where the panel's Blank reference box and its from / to sliders sit in the script's arguments (ui.Panel.inputs),
 # after Output, audio, Audio shift and the 22 media inputs panel_media takes
 PANEL_BLANK = slice(25, 28)
+# then its Last frame and the frame instruction box
+PANEL_FRAMES = slice(28, 30)
 # img2img Resize mode "Just resize (latent upscale)": it would interpolate the placeholder latent
 LATENT_UPSCALE = 3
 
@@ -196,6 +198,13 @@ def panel_media(values) -> dict:
             "upscale": upscale_module.settings(upscaler, upscale_by)}
 
 
+def panel_frames(values) -> dict:
+    """The panel's Last frame and frame instruction box, from all the script's arguments; an API call that sends fewer
+    has neither."""
+    last_frame, instruction = (list(values[PANEL_FRAMES]) + [None] * 2)[:2]
+    return {"last_frame": last_frame, "frame_instruction": bool(instruction)}
+
+
 def control_model_path(value):
     """A Fun ControlNet chosen by file name (the panel's list) or given as a path (an API call)."""
     if not value:
@@ -214,6 +223,12 @@ def control_folders():
     folders = [forge_shared.controlnet_dir, *getattr(forge_shared.cmd_opts, "controlnet_dirs", [])]
     # ComfyUI's folder for model patches, in case models are shared with it
     folders.append(str(Path(paths_internal.models_path) / "model_patches"))
+    try:
+        # reForge: --model-patches-dir and its setting
+        from modules_forge import role_loader
+        folders += role_loader.role_roots("model_patch")
+    except ImportError:
+        pass
     return list(dict.fromkeys(str(folder) for folder in folders if folder))
 
 
@@ -228,7 +243,7 @@ def run_preprocessor(name, resolution):
     from modules_forge.shared import supported_preprocessors
     preprocessor = supported_preprocessors.get(name)
     if preprocessor is None:
-        raise H3Error(f"Forge Neo has no {name} preprocessor; check that its built-in ControlNet extensions are enabled.")
+        raise H3Error(f"Forge has no {name} preprocessor; check that its built-in ControlNet extensions are enabled.")
     sliders = [slider_default(slider) for slider in (preprocessor.slider_1, preprocessor.slider_2, preprocessor.slider_3)]
     unload = getattr(preprocessor, "unload_function", None)
     if unload is not None:
@@ -304,13 +319,14 @@ def collect_control(settings, width, height, frames, ffmpeg=""):
 
 
 def before_process(p, output, include_audio, audio_shift=AUDIO_SHIFT, ref_audios=(), ref_videos=(), keep_soundtrack=True,
-                   guide=None, ref_media=(), control=None, control2=None, soundtrack=GENERATED_SOUNDTRACK, upscale=None):
+                   guide=None, ref_media=(), control=None, control2=None, soundtrack=GENERATED_SOUNDTRACK, upscale=None,
+                   last_frame=None, frame_instruction=False):
     """Before Forge loads the model: check the request and turn Frames into a single H3 generation."""
     p.h3_request = None
     set_pending_error(None)
     try:
         _before_process(p, output, include_audio, audio_shift, ref_audios, ref_videos, keep_soundtrack, guide, ref_media,
-                        control, control2, soundtrack, upscale)
+                        control, control2, soundtrack, upscale, last_frame, frame_instruction)
     except H3Error as error:
         set_pending_error(error)
         raise
@@ -320,7 +336,8 @@ def script_before_process(p, output, include_audio, audio_shift=AUDIO_SHIFT, *me
     """before_process as Forge's script runner calls it: a rejected request prints one line instead of the traceback
     Forge logs for any exception; the error stays pending and stops the generation when the model is first called."""
     try:
-        before_process(p, output, include_audio, audio_shift, **panel_media(media))
+        before_process(p, output, include_audio, audio_shift, **panel_media(media),
+                       **panel_frames((output, include_audio, audio_shift, *media)))
     except H3Error as error:
         print(f"[MiniMax H3] {error}")
 
@@ -344,11 +361,13 @@ def validate_img2img(p, mode="fl2va"):
 
 
 def _before_process(p, output, include_audio, audio_shift, ref_audios=(), ref_videos=(), keep_soundtrack=True, guide=None,
-                    ref_media=(), control=None, control2=None, soundtrack=GENERATED_SOUNDTRACK, upscale=None):
+                    ref_media=(), control=None, control2=None, soundtrack=GENERATED_SOUNDTRACK, upscale=None,
+                    last_frame=None, frame_instruction=False):
     p.h3_controls = []
     p.h3_soundtrack = None
     p.h3_upscale = None
     p.h3_last_frame = None
+    p.h3_frame_instruction = False
     p.h3_references = []
     p.h3_reference_audios = []
     p.h3_reference_videos = []
@@ -407,6 +426,10 @@ def _before_process(p, output, include_audio, audio_shift, ref_audios=(), ref_vi
     if p.h3_fast:
         # its recipe: 8 steps, video shift 10 (audio 3), and the VSA sparse attention it was trained with
         print("[MiniMax H3] FastH3 checkpoint: use 8 steps and Shift 10; turn on Sparse Attention Integrated for its VSA attention")
+    chosen = keyframes.panel_picture(last_frame)
+    if chosen is not None and (still or mode == "ref2va"):
+        # hidden in the panel then, but the field keeps its picture
+        print("[MiniMax H3] the panel's Last frame is for video with an FL2VA checkpoint; this generation runs without it")
     last, refs, audios, videos = None, [], [], []
     ffmpeg = getattr(shared.opts, "h3_ffmpeg_path", "")
     # the panel's single file list, told apart by FFmpeg, then any files an API call names by kind
@@ -424,7 +447,7 @@ def _before_process(p, output, include_audio, audio_shift, ref_audios=(), ref_vi
         refs = [references.prepare(image, p.width, p.height) for image in images]
         p.h3_reference_images = images if variant == PH3_IMAGE else []
     else:
-        last = keyframes.last_frame(p, p.width, p.height)
+        last = keyframes.last_frame(p, p.width, p.height, None if still else chosen)
     request = GenerationRequest(width=p.width, height=p.height, frames=p.batch_size, output=output, include_audio=include_audio,
                                 first_frame=is_img2img and mode == "fl2va", last_frame=last is not None,
                                 audio_shift=audio_shift, mode=mode, references=len(refs),
@@ -466,6 +489,8 @@ def _before_process(p, output, include_audio, audio_shift, ref_audios=(), ref_vi
         p.h3_detail = detail_plan(p, variant)
     p.h3_request = request
     p.h3_last_frame = last
+    # an API request has its prompt sent as it is: its caller writes the line, or leaves it out
+    p.h3_frame_instruction = bool(frame_instruction) and request.keyframes and not getattr(p, "is_api", False)
     p.h3_references = refs
     p.h3_reference_audios = audios
     p.h3_reference_videos = videos
@@ -583,6 +608,7 @@ def process(p, blank=False, blank_from=blank_reference.DEFAULT_START, blank_to=b
     p.extra_generation_params.update({"H3 Reference audios": request.reference_audios} if request.reference_audios else {})
     p.extra_generation_params.update({"H3 First frame": True} if request.first_frame else {})
     p.extra_generation_params.update({"H3 Last frame": True} if request.last_frame else {})
+    _set_frame_instruction(p, engine, request)
 
     from .native.presets import PRESET, SHIFT, preset_arch, preset_values
     if request.variant in STILL_VARIANTS:
@@ -610,6 +636,22 @@ def process(p, blank=False, blank_from=blank_reference.DEFAULT_START, blank_to=b
         _, canvas, first = generation_sizes(p, request)
         size = f"{canvas[0]}x{canvas[1]}"
         p.extra_generation_params[GENERATION_SIZE_INFOTEXT] = size if plan is None else f"{first[0]}x{first[1]}, {size}"
+
+
+def _set_frame_instruction(p, engine, request):
+    """With a first or last frame and the panel's box on, the engine puts MiniMax's instruction line in front of the
+    prompt it encodes (frame_line.py); the prompt itself stays as written, in the infotext too."""
+    added = bool(getattr(p, "h3_frame_instruction", False))
+    engine.set_frame_instruction(added, request.frames)
+    if not request.keyframes:
+        return
+    p.extra_generation_params[frame_line.INFOTEXT] = frame_line.ON if added else frame_line.OFF
+    if added:
+        prompts = getattr(p, "all_prompts", None)
+        prompt = prompts[0] if prompts else p.prompt
+        line = frame_line.line(prompt, request.first_frame, request.last_frame, request.frames)
+        print(f"[MiniMax H3] frame instruction added before the prompt: {line}" if line else
+              "[MiniMax H3] the prompt already has the frame instruction")
 
 
 def _use_ph3_sampling(p):
@@ -708,6 +750,12 @@ def before_sampling(p, noise):
     # draw from it too, so it has to give the packed shape
     p.rng = rng.ImageRNG(shape, p.seeds, subseeds=p.subseeds, subseed_strength=p.subseed_strength,
                          seed_resize_from_h=p.seed_resize_from_h, seed_resize_from_w=p.seed_resize_from_w)
+    if request.mode == "ref2va" and request.output == "Still image":
+        # an edit: its noise must not be the one its picture grew from (native/edit_noise.py)
+        from .native import edit_noise
+        key = edit_noise.pictures_key(getattr(p, "h3_references", None))
+        if key:
+            p.rng = edit_noise.ShuffledRNG(p.rng, key, engine.generation.shapes.video)
     p.modified_noise = p.rng.next().to(device=noise.device, dtype=noise.dtype)
     if getattr(p, "init_latent", None) is not None:
         # img2img samples from init_latent at full denoise; the packed start is pure noise
@@ -969,6 +1017,8 @@ def _write_video(p, processed, request, generation):
                    scheduler=p.scheduler, cfg=p.cfg_scale, include_audio=audio is not None,
                    first_frame=request.first_frame, last_frame=request.last_frame, mode=request.mode,
                    references=request.references, infotext=infotext)
+    if getattr(p, "h3_frame_instruction", False):
+        sidecar["frame_instruction"] = frame_line.line(p.prompt, request.first_frame, request.last_frame, request.frames)
     Path(output).with_suffix(".json").write_text(json.dumps(sidecar, indent=2), encoding="utf-8")
     processed.video_path = output
     processed.comments += f"H3 video saved to {output}\n"

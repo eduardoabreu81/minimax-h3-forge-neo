@@ -594,6 +594,26 @@ class EngineTests(unittest.TestCase):
                 self.variant(*args)
         self.assertIs(self.module.TEXT_ENGINES[H3_IMAGE], self.module.H3ImageTextEngine)
 
+    def test_the_prompt_reserve_takes_the_sizes_of_the_encoder_in_use(self):
+        from forge_h3.native.layout import prompt_memory
+        pictures = [(1024, 1024)] * 2
+
+        def encoder(hidden, intermediate, **extra):
+            config = types.SimpleNamespace(hidden_size=hidden, intermediate_size=intermediate)
+            return types.SimpleNamespace(model=types.SimpleNamespace(config=config), **extra)
+
+        def reserve(kind, transformer):
+            engine = object.__new__(kind)
+            engine.text_encoder = types.SimpleNamespace(transformer=transformer)
+            return engine.working_memory(pictures, [])
+
+        self.assertEqual(reserve(self.module.MiniMaxH3TextEngine, encoder(5120, 25600)), prompt_memory(pictures, []))
+        # P-H3-Image's 4B keeps five hidden states for its connector
+        self.assertEqual(reserve(self.module.H3ImageTextEngine, encoder(2560, 9728, text_connector=True)),
+                         prompt_memory(pictures, [], 2560, 9728, 5))
+        # a Plato's Key encoder reads the text only
+        self.assertEqual(reserve(self.module.PlatosKeyTextEngine, encoder(5120, 25600)), prompt_memory([], []))
+
 
 @unittest.skipIf(torch is None, "needs torch and comfy-kitchen")
 class H3ImageFlowTests(unittest.TestCase):
@@ -744,6 +764,7 @@ class H3ImageFlowTests(unittest.TestCase):
             self.assertEqual([tuple(image.shape[1:3]) for image in p.h3_references], [(64, 64), (64, 128)])
             self.assertEqual([tuple(image.shape[1:3]) for image in self.engine.text_processing_engine_h3.images],
                              [(64, 64), (64, 128)])
+            self.assertEqual(self.engine.text_processing_engine_h3.reserved_for, ([(64, 64), (64, 128)], []))
         refs = self.engine.generation.refs
         self.assertEqual([tuple(r["latent"].shape) for r in refs], [(1, 24, 1, 4, 4), (1, 24, 1, 4, 8)])
         # the references join the reserved sequence: 2x2 and 2x4 patch rows, and the prompt's vision blocks (the fake
@@ -839,6 +860,24 @@ class H3ImageFlowTests(unittest.TestCase):
         p.sampler_name = "Euler a"
         self.run_still(p)
         self.assertNotIn("H3 LCM noise first", p.extra_generation_params)
+
+    def test_only_an_edit_has_its_noise_shuffled(self):
+        from test_flow import Img2Img, Txt2Img
+
+        from forge_h3.native import edit_noise
+        with contextlib.ExitStack() as stack:
+            self.small_pictures(stack)
+            runs = {}
+            for name, p, blank in (("text", Txt2Img(), ()), ("blank", Txt2Img(), (True, 0, 100)), ("edit", Img2Img(), ())):
+                torch.manual_seed(5)  # the stub RNG draws from torch
+                self.run_still(p, *blank)
+                runs[name] = p
+        self.assertEqual([type(runs[name].rng).__name__ for name in runs], ["ImageRNG", "ImageRNG", "ShuffledRNG"])
+        torch.testing.assert_close(runs["blank"].modified_noise, runs["text"].modified_noise, rtol=0, atol=0)
+        key, shape = edit_noise.pictures_key(runs["edit"].h3_references), self.engine.generation.shapes.video
+        self.assertGreater(key, 0)
+        torch.testing.assert_close(runs["edit"].modified_noise, edit_noise.shuffle(runs["text"].modified_noise, key, shape),
+                                   rtol=0, atol=0)
 
     def test_an_edit_keeps_its_own_pictures_with_the_blank_reference_on(self):
         from test_flow import Img2Img

@@ -28,9 +28,10 @@ from ..contracts import (
     H3Error,
     raise_pending_error,
 )
+from ..frame_line import add as add_frame_line
 from ..resize import area_resize_to, scaled_size
 from . import dit, fun_control, h3_image, pdmd, ph3, sol_vae
-from .layout import FRAME_RESCALE, prompt_memory
+from .layout import FRAME_RESCALE
 from .model import AUDIO_SHIFT, VIDEO_SHIFT, MiniMaxH3
 from .streams import Generation, stream_shapes
 from .text_engine import (
@@ -223,6 +224,8 @@ class MiniMaxH3Engine(ForgeDiffusionEngine):
         self.control_model = None
         # a MiniMax-H3-Image blank reference for part of the denoising (blank_reference.Window), set per generation
         self.blank_window = None
+        # the clip's frames when the prompt gets MiniMax's instruction line for a first or last frame, else 0
+        self.frame_instruction = 0
 
     def _h3_predictor(self, estimated_config):
         """MiniMax-H3-Image samples on the sigma grid its output heads were distilled on (sampling.py), so Forge's own
@@ -260,6 +263,11 @@ class MiniMaxH3Engine(ForgeDiffusionEngine):
         when the black picture of a blank reference applies to part of the denoising only, else None. The prompt is
         then also encoded without the picture, and each step takes one of the two (aoleg's fork, 0.17.0)."""
         self.blank_window = window if window is not None and not window.full else None
+
+    def set_frame_instruction(self, added: bool, frames: int = 0) -> None:
+        """Called by the script for every generation: the number of frames of a clip whose prompt gets MiniMax's
+        instruction line for its first and last frame (frame_line.py), 0 to encode the prompt as written."""
+        self.frame_instruction = int(frames) if added else 0
 
     def set_control(self, controls) -> None:
         """Called by the script for every generation: the control.ControlInput list (one or None works too)."""
@@ -493,6 +501,10 @@ class MiniMaxH3Engine(ForgeDiffusionEngine):
     @torch.inference_mode()
     def get_learned_conditioning(self, prompt: list[str]):
         raise_pending_error()
+        frames = getattr(self, "frame_instruction", 0)
+        if frames and self.mode == "fl2va" and not getattr(prompt, "is_negative_prompt", False):
+            prompt = [add_frame_line(text, self.first_frame is not None, self.last_frame is not None, frames)
+                      for text in prompt]
         images, videos = self.condition_images(), self.video_presentations()
         if self.variant == PH3_IMAGE:
             # P-H3-Image's text encoder sees the pictures at 1 MP at most; the VAE takes them at the image's area
@@ -503,10 +515,10 @@ class MiniMaxH3Engine(ForgeDiffusionEngine):
         # room for the activations too: a reference video's vision tokens did not fit next to the resident DiT
         pictures = [tuple(image.shape[-3:-1]) for image in images]
         blocks = [tuple(video["frames"].shape[1:3]) for video in videos for _ in range(0, video["frames"].shape[0], 2)]
-        memory_management.load_models_gpu([self.forge_objects.clip.patcher],
-                                          memory_required=prompt_memory(pictures, blocks))
-        # the same pictures and audio labels for the prompt and the negative prompt: they come before either text
         engine = self.text_processing_engine_h3
+        memory_management.load_models_gpu([self.forge_objects.clip.patcher],
+                                          memory_required=engine.working_memory(pictures, blocks))
+        # the same pictures and audio labels for the prompt and the negative prompt: they come before either text
         if getattr(self, "blank_window", None) is not None and images:
             # a blank reference for part of the denoising: the prompt with the black picture, then without it
             return engine(prompt, images=images, audios=len(self.reference_audios), videos=videos, plain_too=True)

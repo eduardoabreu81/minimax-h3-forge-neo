@@ -55,6 +55,7 @@ class GradioSmoke(unittest.TestCase):
         import gradio as gr
 
         from forge_h3 import ui
+        from forge_h3.integration import CONTROL2_OFF
         ui.reset()
         self.addCleanup(ui.reset)
         for is_img2img in (False, True):
@@ -71,7 +72,7 @@ class GradioSmoke(unittest.TestCase):
 
             walk(interface)
             self.assertEqual(sorted({label for label in labels if labels.count(label) > 1}), [])
-            self.assertEqual(panel.preprocessor2.value, ui.CONTROL2_OFF)
+            self.assertEqual(panel.preprocessor2.value, CONTROL2_OFF)
 
     def test_the_blank_reference_follows_the_media_inputs_and_pastes_from_the_infotext(self):
         import gradio as gr
@@ -95,6 +96,56 @@ class GradioSmoke(unittest.TestCase):
             self.assertEqual((ticked(off), start_value(off), end_value(off)), (False, None, None))
             # an infotext without the entry leaves the panel as it is (None: Forge skips the field)
             self.assertEqual((ticked({}), start_value({}), end_value({})), (None, None, None))
+
+    def test_the_mode_line_and_the_last_frame_follow_the_inputs(self):
+        import gradio as gr
+
+        from forge_h3 import integration, keyframes, ui
+        ui.reset()
+        self.addCleanup(ui.reset)
+        with gr.Blocks() as demo:
+            for elem_id in ("batch_size", "batch_count", "cfg_scale"):
+                ui.capture(gr.Slider(1, 128, value=1, elem_id=f"img2img_{elem_id}"))
+            for elem_id in ("sampling", "scheduler"):
+                ui.capture(gr.Dropdown(["Euler"], value="Euler", elem_id=f"img2img_{elem_id}"))
+            panel = ui.Panel(True)
+            # ImageStitch Integrated comes after the panel: its switch, then its gallery
+            switch = gr.Checkbox(label=keyframes.IMAGE_STITCH, elem_id="input-accordion-7-checkbox")
+            gallery = gr.Gallery(elem_id="script_img2img_imagestitch_integrated_ref_latent")
+            for component in (switch, gallery):
+                ui.capture(component)
+            upload, clear = gr.Image(label=ui.STITCH_UPLOAD), gr.Button("Clear All References")
+            for component in (upload, clear):
+                ui.capture(component)
+            for elem_id in ("setting_sd_model_checkpoint", "setting_sd_modules"):
+                ui.capture(gr.Dropdown([], elem_id=elem_id))
+        self.assertTrue(panel.bound)
+        watched = {trigger[0] for fn in demo.fns.values() if fn.fn == panel.describe for trigger in fn.targets}
+        self.assertTrue({switch._id, gallery._id, upload._id, panel.last_frame._id, panel.guide_video._id,
+                         panel.control_mask._id} <= watched)
+        self.assertIn(clear._id, {trigger[0] for fn in demo.fns.values() for trigger in fn.targets})
+        # the browser's counts take the 5th and 6th places, and the two pictures come last
+        inputs = next(fn.inputs for fn in demo.fns.values() if fn.fn == panel.describe)
+        self.assertEqual(inputs[4:6] + inputs[11:], [panel.pictures, panel.has_last, gallery, panel.last_frame])
+        self.assertEqual(len(inputs), ui.DESCRIBE_INPUTS)
+        self.assertEqual(panel.inputs[integration.PANEL_FRAMES], [panel.last_frame, panel.instruction])
+        self.assertEqual((panel.instruction.value, panel.frames.visible), (True, False))
+
+        def describe(saved, output="Video", frames=124, stitch=True, pictures=0, last=False):
+            return panel.describe(saved, output, frames, stitch, pictures, last, None, None, None, None, None)
+
+        h3 = {"active": True, "variant": "h3", "mode": "fl2va"}
+        text, frames = describe(h3, last=True)
+        self.assertEqual((text, frames["visible"]), ("**Mode:** First and last frame, 5.17 s", True))
+        # a picture in a gallery that is off does not count; with both, the line says which one is used
+        self.assertEqual(describe(h3, stitch=False, pictures=1)[0], "**Mode:** First frame, 5.17 s")
+        self.assertIn(ui.BOTH_LAST_FRAMES, describe(h3, pictures=1, last=True)[0])
+        text, frames = describe({**h3, "mode": "ref2va"}, pictures=2)
+        self.assertEqual((text, frames["visible"]), ("**Mode:** References (3 pictures), 5.17 s", False))
+        # the image models make stills whatever Output still says
+        text, frames = describe({**h3, "variant": "h3-image"})
+        self.assertEqual((text, frames["visible"]), ("**Mode:** Still image edited from 1 picture", False))
+        self.assertEqual(describe({"active": False})[0], "")
 
     def test_real_blocks_build_and_model_switching(self):
         import gradio as gr

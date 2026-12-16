@@ -7,11 +7,12 @@
 <div align="center">
 
 [![Forge Neo](https://img.shields.io/badge/Forge-Neo-blue)](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo)
-[![Version](https://img.shields.io/badge/Version-0.15.2-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
+[![reForge](https://img.shields.io/badge/reForge-Gradio_6-blue)](https://github.com/Panchovix/stable-diffusion-webui-reForge)
+[![Version](https://img.shields.io/badge/Version-0.16.0-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
 ![Status](https://img.shields.io/badge/Status-Work_in_progress-orange)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-green)](LICENSE)
 
-> **Extension for [Stable Diffusion WebUI Forge - Neo](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo)**
+> **Extension for [Stable Diffusion WebUI Forge - Neo](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo) and [reForge](https://github.com/Panchovix/stable-diffusion-webui-reForge)**
 
 </div>
 
@@ -28,7 +29,7 @@ Generate **videos with sound** with **[MiniMax H3](https://github.com/MiniMax-AI
 > [!Important]
 > **Work in progress.** Text-to-video with sound, first/last frame, reference pictures, videos and sounds, and motion control with inpainting work. Tested on a 48 GB A40, a 24 GB RTX 4090 and a 16 GB RTX 2000 Ada with 32 GB of system RAM, using the [smaller files](#-installation). Still images with MiniMax-H3-Image also run on an 8 GB RTX 2070 with a [smaller text encoder](https://github.com/eduardoabreu81/minimax-h3-forge-neo/wiki/Smaller-Text-Encoders#on-an-8-gb-card). We have not tested video on cards under 16 GB yet, but [Signal Flag "Z"](https://www.youtube.com/watch?v=eBVHwCJ0DgQ) ran a 704×384, 56-frame clip on a 12 GB RTX 4070 Ti.
 >
-> This extension requires an up-to-date **Forge Neo** (the `neo` branch, revision `d70373e` of 3 October 2026 or later, with comfy-kitchen 0.2.37). On an older version it stays disabled and tells you so in the console - Forge Neo itself keeps working as usual.
+> This extension requires an up-to-date **Forge Neo** (the `neo` branch, revision `d70373e` of 3 October 2026 or later, with comfy-kitchen 0.2.37). On an older version it stays disabled and tells you so in the console - Forge Neo itself keeps working as usual. It also runs on an up-to-date **reForge**, where it adds what reForge's own MiniMax H3 lacks: see [reForge](#-reforge).
 
 ---
 
@@ -37,6 +38,7 @@ Generate **videos with sound** with **[MiniMax H3](https://github.com/MiniMax-AI
 - [What's New](#-whats-new)
 - [Examples](#-examples)
 - [Features](#-features)
+- [reForge](#-reforge)
 - [Installation](#-installation)
 - [Recommended Settings](#%EF%B8%8F-recommended-settings)
 - [Tips](#-tips)
@@ -46,20 +48,15 @@ Generate **videos with sound** with **[MiniMax H3](https://github.com/MiniMax-AI
 
 ## 🆕 What's New
 
-### v0.15.2 - Clearer Messages
+### v0.16.0 - reForge And A Clearer Panel
 
-- **Error messages say what to do, without promises** - Batch Count above 1, a mask in img2img and the NVFP4 AWQ text encoder now get a plain message with the fix ("H3 makes one video per run: set Batch Count to 1", "H3 does not inpaint: remove the mask..."), instead of "currently", "not implemented" or "yet"
-
-### v0.15.1 - Ready For Forge Neo's Own MiniMax-H3
-
-- **Ready for Forge Neo's own MiniMax-H3 support** - Forge Neo is getting built-in MiniMax-H3 support ([#1715](https://github.com/Haoming02/sd-webui-forge-classic/pull/1715)). Once it lands, your H3, P-H3-Image and MiniMax-H3-Image checkpoints keep loading through the extension, so I2V, FL2V, Ref2VA, Fun Control, the alternative formats and every other extension option stay available instead of the checkpoint failing to load or silently losing them
-
-### v0.15.0 - Forge Neo's New Presets
-
-- **Works with Forge Neo's new UI presets** - after Forge Neo's [presets update](https://github.com/Haoming02/sd-webui-forge-classic/pull/1680) the extension stayed disabled; it now loads on the new Forge Neo and on older ones. The presets are now called **MiniMax H3**, **P-H3-Image** and **MiniMax-H3-Image**, and show in Forge's **Preset Editor** (Settings > System), where you can change them
-- **Your own H3 presets count** - a preset you save in the Preset Editor for one of these models, such as *MiniMax H3 Turbo*, is recognized as MiniMax H3: its sampler, schedule, CFG and Shift are used when you pick an H3 checkpoint, and by API requests that leave the Shift out
-- **Frames slider on leaving H3** - switching from an H3 checkpoint back to another model restores that preset's Frames or Batch Size slider on the new Forge Neo too
-- **Suggestions for Model Profiles** - with [Model Profiles](https://github.com/eduardoabreu81/sd-model-profiles-neo) installed, the README's recommended setups are suggested: the Turbo LoRA (8 steps, and 12 for speech), FastH3, the Acc 8-step LoRA and pDMD in 4 and 2 steps
+- **Works on reForge** - on [reForge](https://github.com/Panchovix/stable-diffusion-webui-reForge) (Gradio 6), which runs MiniMax H3 itself, the extension adds what reForge lacks: editing with MiniMax-H3-Image, P-H3-Image, motion control and inpainting, a guide voice or video, pDMD, Regenerate 2K Detail and Wan2GP's files. See [reForge](#-reforge)
+- **Edits with the seed that made the picture** - editing a picture with the same seed that generated it came out with harsh contrast and burned colours, with both image models. Any seed now gives a clean edit. **An edit made with an older version and repeated with the same settings comes out different**; pictures and videos from text stay exactly the same
+- **The panel says what you are about to make** - a line at the top, such as *Mode: First and last frame, 5.17 s*, follows the checkpoint, the pictures and the Frames slider
+- **Last frame field** - the last picture of the video has its own place in the MiniMax H3 panel, in txt2img and img2img. ImageStitch Integrated still works
+- **MiniMax's instruction line is added for you** - with a first or last frame, the model reads the line it was trained with before your prompt, which stays as you wrote it. A clip made with an older version comes out a little different with the line; a checkbox turns it off, and the infotext records it
+- **Progress inside each step** - long steps show how far they are, as *Step 3/20, block 24/50*, with no loss of speed
+- **No more out of memory on the second clip** - on a 48 GB card, a second first-and-last-frame clip in a row could stop with an out-of-memory error. The extension now keeps enough VRAM free for the pictures the text encoder reads, also with reference pictures and edits
 
 Full version history: [Changelog](https://github.com/eduardoabreu81/minimax-h3-forge-neo/wiki/Changelog) on the wiki.
 
@@ -122,7 +119,7 @@ Every prompt, the exact settings and the generation times - plus more clips, Fas
 - **LCM noise:** **Settings → MiniMax H3 → [H3] LCM noise, first step** and **last step** (1.10 and 0.90 by default, 0.5 to 2.0) set how much fresh noise the H3-Image LCM sampler adds between steps, which decides how much fine detail the picture gets: higher adds texture, lower smooths. The steps between run linearly from one to the other; the same value in both gives a flat scale. With the blank reference, aoleg found 1.2 and 0.9 gave the least grit. The infotext records values other than the defaults, and pasting it sets them back. From [aoleg's fork](https://github.com/aoleg/pruna-P-H3-Image-forge-neo)
 - **Cleaner decoding (experimental):** the Steppe translator and a FLUX.2 VAE, selected next to its VAE, decode the picture through the FLUX.2 VAE - no grain at 100% zoom, the texture kept, about 10% slower. The Ostris H3 Image VAE is a simpler swap with less grain and a softer texture. See [Image Decoders](https://github.com/eduardoabreu81/minimax-h3-forge-neo/wiki/Image-Decoders)
 - **Wan2GP's files work too:** the MiniMax-H3-Image checkpoints from [Wan2GP](https://github.com/deepbeepmeep/Wan2GP) (pruned and full, int8 and bf16) load as they are, and so do Wan2GP's copy of the MiniMax-H3-Image VAE and its int8 32B text encoder (`Qwen3-VL-32B-Instruct-layer50_quanto_bf16_int8`); the extension turns their layout into the official one when it loads them. Comparisons, pDMD and 2K Detail side by side: [Wan2GP Files and Faster Stills](https://github.com/eduardoabreu81/minimax-h3-forge-neo/wiki/Wan2GP-Files-and-Faster-Stills)
-- **2 or 4 steps with pDMD:** add `<lora:minimax_h3_pdmd_2nfe_bf16:1>` and pick **Euler** with 2 or 4 steps; the steps then follow the schedule the LoRA was trained on. 4 steps are crisper than 2; at 4 MP the whole picture is only a little faster than 6 steps, since reading the prompt and decoding take as long as before
+- **2 or 4 steps with pDMD:** add `<lora:minimax_h3_pdmd_2nfe_bf16:1>` and pick **Euler** with 2 or 4 steps; the steps then follow the schedule the LoRA was trained on. Use **4 steps**: they are crisper, and 2 steps left a fine grid texture over the picture in tests with the W4A8 file; at 4 MP the whole picture is only a little faster than 6 steps, since reading the prompt and decoding take as long as before
 - **Regenerate 2K Detail (experimental here):** turn on Forge's **Hires. fix** with **Upscale by 2** and a **Latent** upscaler: the picture is made at half the size, enlarged by the MiniMax H3 latent upscaler and finished in 3 detail steps with the Open-H3 Regenerate 2K LoRA. Wan2GP made it for P-H3-Image; on MiniMax-H3-Image it gives a lot of fine detail, sometimes too much
 - **Below 4 MP:** a smaller Width x Height is generated at 4 MP with the same proportions and scaled down with an exact area filter, as Wan2GP does - small text and fine detail come out much cleaner. **Settings → MiniMax H3 → [H3] MiniMax-H3-Image below 4 MP** switches back to generating at the size asked; the infotext records the size generated
 - It follows **long, detailed English descriptions** of the whole picture best. MiniMax's prompt expander is not included: write the detailed prompt yourself, or let [Prompt Refiner](https://github.com/eduardoabreu81/sd-webui-prompt-refiner) write it with its MiniMax presets, using a text encoder you already have
@@ -149,9 +146,10 @@ Every prompt, the exact settings and the generation times - plus more clips, Fas
 ### 🖼️ First and Last Frame
 
 - **img2img** - your input image becomes the first frame of the video
-- **Last frame** - turn on **ImageStitch Integrated**, which Forge Neo already has, and add one image to its gallery
-- Use both in img2img for a video that goes from one picture to the other; in txt2img the gallery image is the ending
-- Works the same way as Wan 2.2 in Forge Neo
+- **Last frame** - drop a picture in the **Last frame** field of the MiniMax H3 panel; one image in Forge Neo's **ImageStitch Integrated** works too
+- Use both in img2img for a video that goes from one picture to the other; in txt2img the last frame is the ending
+- The line at the top of the panel confirms it: *Mode: First and last frame, 5.17 s*
+- MiniMax's own instruction line, which tells the model where each picture sits in the clip, is added for you
 
 ### 🧩 Reference Pictures (Ref2VA)
 
@@ -181,9 +179,9 @@ Every prompt, the exact settings and the generation times - plus more clips, Fas
 - Runs inside txt2img and img2img - no separate tab, no extra program
 - Works with the Forge Neo model folders and the **VAE / Text Encoder** selector you already use
 - **Frames** takes the place of Batch Size and shows the length of the video
-- **Steps** stays the quality control, as with any model
+- **Steps** stays the quality control, as with any model, and the progress bar also counts inside each step: *Step 3/20, block 24/50*
 - The **MiniMax H3** UI preset (**h3** on an older Forge Neo) sets the sampler, schedule, steps, CFG and Shift; a preset of your own made from it in Forge's **Preset Editor** works the same
-- A small **MiniMax H3** panel holds the video options, including an **Upscale** of the finished video with Forge's upscalers
+- A small **MiniMax H3** panel says what the current settings will make and holds the video options, including an **Upscale** of the finished video with Forge's upscalers
 - Hires. fix and the Refiner, which do nothing for H3 video, are hidden while an H3 video checkpoint is selected; with MiniMax-H3-Image and P-H3-Image, Hires. fix stays and runs Regenerate 2K Detail
 
 ### ⚡ Faster Generation
@@ -209,16 +207,47 @@ Every prompt, the exact settings and the generation times - plus more clips, Fas
 
 ### 🛡️ Safe by Design
 
-- Changes no Forge Neo file - remove the extension and everything is as it was
+- Changes no Forge Neo or reForge file - remove the extension and everything is as it was
 - Checks your Forge Neo at startup and stays disabled if something it needs is missing
 - Checks every model file before loading it, and explains clearly when something is not supported
 - Other models are not affected
 
 ---
 
+## 🔁 reForge
+
+The extension also runs on **[reForge](https://github.com/Panchovix/stable-diffusion-webui-reForge)** (Panchovix, Gradio 6). reForge makes MiniMax H3 videos and MiniMax-H3-Image pictures itself, and has its own fields for the first and last frame and for references. There the extension adds only what reForge lacks, without changing any reForge file.
+
+| Order up, with speech | The same line, in space | Three shots in one clip |
+| :---: | :---: | :---: |
+| [![A young cook tosses noodles over a flame in a food truck and shouts an order in Japanese](https://raw.githubusercontent.com/wiki/eduardoabreu81/minimax-h3-forge-neo/media/reforge-cook.gif)](https://raw.githubusercontent.com/wiki/eduardoabreu81/minimax-h3-forge-neo/media/reforge-cook.mp4) | [![A young pilot in a spaceship cockpit says the same line](https://raw.githubusercontent.com/wiki/eduardoabreu81/minimax-h3-forge-neo/media/reforge-pilot-guide.gif)](https://raw.githubusercontent.com/wiki/eduardoabreu81/minimax-h3-forge-neo/media/reforge-pilot-guide.mp4) | [![Two fencers salute, clash and one lifts her mask smiling](https://raw.githubusercontent.com/wiki/eduardoabreu81/minimax-h3-forge-neo/media/reforge-fencing.gif)](https://raw.githubusercontent.com/wiki/eduardoabreu81/minimax-h3-forge-neo/media/reforge-fencing.mp4) |
+| From text | The cook's voice as the **Guide** | Shots timed in the prompt |
+
+**Still images**
+
+- **Editing** with MiniMax-H3-Image, P-H3-Image and the video checkpoints: put the pictures in reForge's **Reference images** field
+- **P-H3-Image**, with its own text encoder, VAE and schedule
+- The **H3-Image LCM** sampler and the H3-Image schedules, pictures below 4 MP made on a 4 MP canvas, the **Blank reference** and **Snapback**
+- **pDMD** in 4 steps, **Regenerate 2K Detail** through Hires. fix, and the cleaner **Steppe** decoding
+
+**Video**, in the MiniMax H3 panel of **txt2img** and of the **Video** tab
+
+- **Motion control** that follows a whole video, a **second control** and **inpainting** with a mask
+- **Guide** - a video or a voice anchored at any frame
+- **Soundtrack** - keep the original sound of a source
+- **Audio shift**
+
+**Files** - Wan2GP's checkpoints, int8 text encoder and VAEs load as they are.
+
+**Only on Forge Neo:** the [smaller text encoders](#-smaller-text-encoders-experimental) with Plato's Key, Sparse Attention, the UI presets, and the panel's mode line, Last frame field, instruction line and progress inside each step. On reForge, **Family defaults** gives the model's settings.
+
+How to set it up, with the exact settings of the clips: [reForge](https://github.com/eduardoabreu81/minimax-h3-forge-neo/wiki/reForge) on the wiki.
+
+---
+
 ## 📦 Installation
 
-1. Open Forge Neo WebUI
+1. Open Forge Neo or reForge
 2. Go to **Extensions** → **Install from URL**
 3. Paste: `https://github.com/eduardoabreu81/minimax-h3-forge-neo`
 4. Click **Install** and restart the WebUI
@@ -294,7 +323,7 @@ Instead of its checkpoint, H3's own `minimax_h3_fl2va` checkpoint with PrunaAI's
 | Qwen 3.5 9B | [qwen3.5_9b_int8_convrot](https://huggingface.co/Comfy-Org/Qwen3.5/resolve/main/text_encoders/qwen3.5_9b_int8_convrot.safetensors) (9.7 GB) | [minimax_h3_32b_pk_lora_qwen3.5_9b](https://huggingface.co/Alissonerdx/TE-PK-Minimax-H3/resolve/main/qwen3.5/minimax_h3_32b_pk_lora_qwen3.5_9b.safetensors) |
 
 6. **FFmpeg** writes the videos: if your machine has none, the extension installs it by itself when Forge starts. To use your own, keep it on the `PATH` or set its path in **Settings** → **MiniMax H3**
-7. Pick the **MiniMax H3** UI preset (**h3** on an older Forge Neo), the checkpoint, and **all three** of the text encoder, the video VAE and the audio VAE under **VAE / Text Encoder**
+7. Pick the **MiniMax H3** UI preset (**h3** on an older Forge Neo), the checkpoint, and **all three** of the text encoder, the video VAE and the audio VAE under **VAE / Text Encoder**. On reForge, pick the checkpoint, the **SD VAE** and the **Text Encoder** at the top of the page; it finds the audio VAE in `models/VAE` by itself
 
 > [!Tip]
 > **On a 16 GB card**, start Forge Neo with **`--cuda-malloc`** (for example in `webui-user.bat`). Without it, the memory left behind by the text encoder is too fragmented for the checkpoint and the first step runs out of VRAM. With it, the smaller set ran a 3-second 640×384 clip without Never OOM; for longer or larger clips turn on **Never OOM Integrated**. See the [16 GB page](https://github.com/eduardoabreu81/minimax-h3-forge-neo/wiki/16-GB-Cards).
@@ -314,7 +343,7 @@ Instead of its checkpoint, H3's own `minimax_h3_fl2va` checkpoint with PrunaAI's
 | **Acc 8-Step LoRA** at weight 1 | **Euler** | Simple | 8 | 1 | 12 |
 | **P-H3-Image** (the P-H3-Image preset) | **Euler** | not used (its own) | 8 | 1 | not used (1) |
 | **MiniMax-H3-Image** (the MiniMax-H3-Image preset) | H3-Image LCM | Simple | 6 | 1 | not used |
-| **pDMD LoRA** at weight 1, either image model | **Euler** | not used (the LoRA's) | 2 or 4 | 1 | not used (12) |
+| **pDMD LoRA** at weight 1, either image model | **Euler** | not used (the LoRA's) | 4 (2 also works, best with P-H3-Image) | 1 | not used (12) |
 
 Start from the **MiniMax H3** preset (**h3** on an older Forge Neo) and change the steps and Shift by hand for a turbo LoRA or FastH3, or keep them in Forge's **Preset Editor**, on that preset or saved as a new one (on an older Forge Neo, on the **H3** page of **Settings**).
 
@@ -367,7 +396,7 @@ With the default range, a person or object turning on itself may "morph" instead
 - For several events, put them in order, give timings for long clips, and leave time for the last one
 - At CFG 1 the negative prompt is not used - say what you do not want in the prompt itself
 - From a picture, describe the motion and the sound, not what the picture already shows
-- With first or last frame, start the prompt with the model's instruction line, which says where each picture sits in the clip - the lines are in the wiki's [Writing Prompts](https://github.com/eduardoabreu81/minimax-h3-forge-neo/wiki/Writing-Prompts)
+- For a first **and** last frame, use pictures whose background can really change from one to the other. With a moving subject over the same background in both, the background may cross-fade halfway
 - With reference pictures, say in the prompt what each one should keep - face, hair, clothes, the shape of an object - and keep `ref2va` in the checkpoint's file name, which is how the extension recognizes it
 - For first and last frame, use pictures with the same proportions as the video. In img2img both follow **Resize mode**: **Resize and fill** keeps the whole picture, and **Preserve Aspect Ratio** gives the video the proportions of the first one. In txt2img the last frame is cropped to the video size
 - With a turbo LoRA on long clips, set **Diffusion in Low Bits** to **Automatic (fp16 LoRA)** to save system RAM; on shorter clips the default **Automatic** is slightly faster
@@ -389,6 +418,7 @@ With the default range, a person or object turning on itself may "morph" instead
 ## 📄 Credits
 
 - **[Forge Neo](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo)** by Haoming02
+- **[reForge](https://github.com/Panchovix/stable-diffusion-webui-reForge)** by Panchovix
 - **[MiniMax H3](https://github.com/MiniMax-AI/MiniMax-H3)** by MiniMax
 - **[ComfyUI](https://github.com/Comfy-Org/ComfyUI)** - reference implementation of the model
 - **[PrunaAI](https://huggingface.co/PrunaAI/P-H3-Image-Comfy)** - P-H3-Image and its ComfyUI files; the port follows ComfyUI's native P-H3-Image support

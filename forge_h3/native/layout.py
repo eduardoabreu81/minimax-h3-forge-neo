@@ -237,13 +237,21 @@ def vision_size(height: int, width: int, factor=32, min_pixels=3136, max_pixels=
     return h_bar, w_bar
 
 
-def prompt_memory(pictures: list[tuple[int, int]], video_blocks: list[tuple[int, int]]) -> int:
-    """Working memory to keep free for one prompt pass of the 32B encoder, given the (height, width) of each picture
-    and of each two-frame video block: one merged vision token per 32x32 pixels, ~2000 for a 1080x1920 block, and
-    every token carries the bf16 MLP and the fp32 residual stream. A 5 s 1080x1920 reference video makes ~12k tokens,
-    ~4 GB, which the default reserve left short with the DiT still resident (session 11)."""
+def prompt_memory(pictures: list[tuple[int, int]], video_blocks: list[tuple[int, int]], hidden: int = QWEN_HIDDEN,
+                  intermediate: int = QWEN_INTERMEDIATE, kept_states: int = 0) -> int:
+    """Working memory to keep free for one prompt pass of the text encoder (hidden, intermediate: its sizes, the 32B's
+    by default; kept_states: the hidden states P-H3-Image's keeps for its connector), given the (height, width) of each picture and of each two-frame video block: one merged vision
+    token per 32x32 pixels. Measured on an A40 from 0.9k to 16.5k tokens, and the parts add up to it:
+    - the largest weight, converted to fp32 for its layer
+    - per token, the MLP's three fp32 activations, the fp32 residual stream and the kept states
+    - the fp32 attention mask, twice, which grows with the square of the tokens
+    and 40% for the allocator: with the DiT still resident, a second first-and-last-frame clip in a row had 1.34 GiB
+    left for a peak of 1.21 and ran out of memory on fragments."""
+    if not pictures and not video_blocks:
+        return 1024 * (intermediate * 8 + hidden * 32)  # text alone fits in Forge's default reserve
     tokens = 1024 + len(video_blocks) * 8  # the prompt text and the time labels
     for height, width in [*pictures, *video_blocks]:
         h_bar, w_bar = vision_size(height, width)
         tokens += h_bar * w_bar // 1024
-    return tokens * (QWEN_INTERMEDIATE * 8 + QWEN_HIDDEN * 32)
+    peak = hidden * intermediate * 4 + tokens * (intermediate * 12 + hidden * (20 + 4 * kept_states)) + tokens * tokens * 8
+    return peak * 7 // 5

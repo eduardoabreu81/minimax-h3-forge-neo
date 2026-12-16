@@ -26,6 +26,7 @@ from . import (
     model,
     ph3,
     platos_key,
+    progress,
     quanto,
     release,
     sol_vae,
@@ -90,14 +91,17 @@ def _file_dtype_kept(state_dict: dict):
 
 
 def begin_sampling() -> None:
-    """While H3 samples, prompt and negative prompt never share a batch (see _hook_conditions)."""
+    """While H3 samples, prompt and negative prompt never share a batch (see _hook_conditions), and Forge's progress bar
+    says how far each step is (progress.py)."""
     global _sampling_h3
     _sampling_h3 = True
+    progress.start()
 
 
 def end_sampling() -> None:
     global _sampling_h3
     _sampling_h3 = False
+    progress.stop()
 
 
 def _is_h3_text_encoder(asd: dict) -> bool:

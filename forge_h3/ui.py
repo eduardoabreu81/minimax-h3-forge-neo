@@ -2,12 +2,12 @@
 
 import html
 import logging
+import time
 
 import gradio as gr
 
-from . import blank_reference
+from . import blank_reference, frame_line
 from .contracts import (
-    AUDIO_SHIFT,
     DEFAULT_FRAMES,
     FPS,
     H3,
@@ -15,14 +15,14 @@ from .contracts import (
     MAX_REF_AUDIOS,
     MAX_REF_VIDEOS,
     PH3_IMAGE,
-    SOUNDTRACKS,
     STILL_VARIANTS,
     H3Error,
 )
-from .control import PREPROCESSORS
-from .integration import CONTROL2_OFF, checkpoint_info
+from .integration import checkpoint_info
+from .keyframes import IMAGE_STITCH
 from .models import ROLE_LABELS, inspect_model
-from .ui_state import frame_view, preset_frame_view
+from .ui_media import MediaFields
+from .ui_state import frame_view, mode_text, preset_frame_view
 from .upscale import MAX_SCALE as MAX_UPSCALE
 from .upscale import OFF as UPSCALE_OFF
 from .upscale import upscaler_names
@@ -51,21 +51,24 @@ HIDDEN_ACCORDIONS = ("hr", "enable")
 # shown again for the image models, whose Hires. fix runs Regenerate 2K Detail (detail.py)
 DETAIL_ACCORDIONS = ("hr",)
 PANELS = []
+# ImageStitch Integrated's gallery, by elem_id; its switch has a numbered one, so it is told by its label (see capture)
+STITCH_GALLERY = "script_{tab}_imagestitch_integrated_ref_latent"
+# what else changes that gallery, made after it: the picture to append, which empties once it is in, and the buttons that
+# take pictures out. Gradio 4's gallery only reports a change while it stays filled
+STITCH_UPLOAD = "Image to Upload"
+STITCH_REMOVE = ("Delete Selected Image", "Clear All References")
+# the browser counts the pictures (the 5th and 6th of describe's inputs) from the gallery and the Last frame (the 12th and
+# 13th), which then stay behind: the server has no picture to read for a line of text. Gradio hands the outputs' values
+# after the inputs, and its gallery takes no null
+DESCRIBE_INPUTS = 13
+COUNT_PICTURES = (f"(...values) => {{ const inputs = values.slice(0, {DESCRIBE_INPUTS}); "
+                  "inputs[4] = inputs[11] ? inputs[11].length : 0; inputs[5] = inputs[12] ? 1 : 0; "
+                  "inputs[11] = []; inputs[12] = null; return inputs; }")
+# seconds for Forge's own handler of those buttons to take the pictures out; Gradio sends it once the first event of the
+# click has come back, so the wait is the second one
+REMOVE_WAIT = 0.8
+BOTH_LAST_FRAMES = "The **Last frame** below is used; the picture in ImageStitch Integrated is left out."
 logger = logging.getLogger("forge_h3")
-
-
-def control_names():
-    """The Fun ControlNet files Forge's ControlNet folders hold, for the Control dropdown."""
-    try:
-        from .integration import control_models
-        return [""] + list(control_models())
-    except Exception as e:
-        logger.warning("Could not list the H3 Fun ControlNet models: %s", e)
-        return [""]
-
-
-def control_choices():
-    return gr.update(choices=control_names())
 
 
 def _in_blocks():
@@ -75,8 +78,19 @@ def _in_blocks():
 
 def capture(component, **kwargs):
     elem_id = getattr(component, "elem_id", None)
+    if not elem_id and "stitch_tab" in COMPONENTS:
+        name = component.value if isinstance(component, gr.Button) else getattr(component, "label", None)
+        if name == STITCH_UPLOAD or name in STITCH_REMOVE:
+            COMPONENTS.setdefault(f"{COMPONENTS['stitch_tab']}_{name}", component)
     if elem_id:
         COMPONENTS[elem_id] = component
+        if elem_id.endswith("-checkbox") and getattr(component, "label", None) == IMAGE_STITCH:
+            COMPONENTS[IMAGE_STITCH] = component
+        for tab in ("txt2img", "img2img"):
+            if elem_id == STITCH_GALLERY.format(tab=tab) and IMAGE_STITCH in COMPONENTS:
+                # the switch is made right before its gallery
+                COMPONENTS[f"{tab}_h3_stitch"] = COMPONENTS.pop(IMAGE_STITCH)
+                COMPONENTS["stitch_tab"] = tab
         if elem_id in ("txt2img_batch_size", "img2img_batch_size"):
             key = elem_id.replace("batch_size", "h3_duration")
             if key not in COMPONENTS:
@@ -85,32 +99,42 @@ def capture(component, **kwargs):
             bind_all(elem_id)
 
 
-class Panel:
+class Panel(MediaFields):
     def __init__(self, is_img2img):
         self.tab = "img2img" if is_img2img else "txt2img"
         self.is_img2img = is_img2img
         self.saved = gr.State({"active": False})
+        # how many pictures ImageStitch's gallery holds, and whether the Last frame has one (COUNT_PICTURES)
+        self.pictures = gr.Number(value=0, precision=0, visible=False)
+        self.has_last = gr.Number(value=0, precision=0, visible=False)
         with gr.Accordion("MiniMax H3", open=False, visible=False, elem_id=f"{self.tab}_h3_panel") as self.accordion:
+            # what the inputs make with the selected checkpoint, and how long it is (describe)
+            self.mode = gr.Markdown("", elem_id=f"{self.tab}_h3_mode")
             self.output = gr.Radio(["Video", "Still image"], value="Video", label="Output", elem_id=f"{self.tab}_h3_output")
             self.audio = gr.Checkbox(value=True, label="Include generated audio", elem_id=f"{self.tab}_h3_audio")
-            # the audio stream's own flow shift; Shift (the h3 preset slider) is the video one
-            self.audio_shift = gr.Slider(minimum=1.0, maximum=20.0, step=0.5, value=AUDIO_SHIFT, label="Audio shift",
-                                         elem_id=f"{self.tab}_h3_audio_shift")
-            self.soundtrack = gr.Dropdown(choices=list(SOUNDTRACKS), value=SOUNDTRACKS[0], label="Soundtrack",
-                                          info="H3 always makes new audio; a guide or a reference video only steers "
-                                               "it. Pick a source to keep its original sound in the video instead.",
-                                          elem_id=f"{self.tab}_h3_soundtrack")
+            self.sound_fields()
             if is_img2img:
-                gr.Markdown("With an FL2VA checkpoint the input image is the **first frame**; for a **last frame** too, add "
-                            "one image to the **ImageStitch Integrated** gallery; both follow **Resize mode**. With a **Ref2VA** checkpoint the input "
+                gr.Markdown("With an FL2VA checkpoint the input image is the **first frame**; for a **last frame** too, use "
+                            "the field below or one image in the **ImageStitch Integrated** gallery; both follow "
+                            "**Resize mode**. With a **Ref2VA** checkpoint the input "
                             "image is `<Picture 1>` and the gallery holds the next reference pictures, up to 9 in all. "
                             "**Still image** edits with any H3 checkpoint: the input image is `<Picture 1>` and the "
                             "gallery holds the next pictures. With the **P-H3-Image** text encoder and VAE, H3 makes "
                             "Still images only, the same way. Denoising strength is not used.")
             else:
-                gr.Markdown("With an FL2VA checkpoint, one image in the **ImageStitch Integrated** gallery is the **last "
-                            "frame** (img2img gives the first). With a **Ref2VA** checkpoint the gallery holds up to 9 "
+                gr.Markdown("With an FL2VA checkpoint, the **last frame** goes in the field below, or as one image in the "
+                            "**ImageStitch Integrated** gallery (img2img gives the first). With a **Ref2VA** checkpoint the gallery holds up to 9 "
                             "reference pictures, `<Picture 1>`, `<Picture 2>`... in order.")
+            # video with an FL2VA checkpoint only
+            with gr.Column(visible=False, elem_id=f"{self.tab}_h3_frames") as self.frames:
+                self.last_frame = gr.Image(type="pil", sources=["upload", "clipboard"], label="Last frame", height=240,
+                                           elem_id=f"{self.tab}_h3_last_frame")
+                self.instruction = gr.Checkbox(value=True, label="Add MiniMax's frame instruction to the prompt",
+                                               info="With a first or last frame, the model reads the line it was trained "
+                                                    "with, which says where each picture sits in the clip, before your "
+                                                    "prompt. Your prompt stays as you wrote it, and a line already in "
+                                                    "it is not repeated.",
+                                               elem_id=f"{self.tab}_h3_frame_instruction")
             # MiniMax-H3-Image only: a black <Picture 1> for part of the denoising (blank_reference.py, aoleg's fork)
             with gr.Accordion("Blank reference (experimental)", open=False, visible=False,
                               elem_id=f"{self.tab}_h3_blank_reference") as self.blank_accordion:
@@ -138,65 +162,9 @@ class Panel:
                                          label="Reference videos and audio clips", elem_id=f"{self.tab}_h3_ref_media")
                 self.keep_soundtrack = gr.Checkbox(value=True, label="Use each video's soundtrack",
                                                    elem_id=f"{self.tab}_h3_keep_soundtrack")
-            # any H3 checkpoint: one guide anchored at a frame (ComfyUI MiniMaxH3AddGuide)
-            with gr.Accordion("Guide", open=False, elem_id=f"{self.tab}_h3_guide"):
-                gr.Markdown("Anchor a video clip and/or an audio track at a frame of the clip, for example a voice or a "
-                            "song to follow from frame 0, or the end of a previous clip to continue. The video is "
-                            "cropped to the clip's size and cut to what fits after that frame. Not named in the prompt.")
-                self.guide_video = gr.Video(sources=["upload"], label="Guide video", elem_id=f"{self.tab}_h3_guide_video")
-                self.guide_soundtrack = gr.Checkbox(value=True, label="Use the guide video's soundtrack",
-                                                    elem_id=f"{self.tab}_h3_guide_soundtrack")
-                self.guide_audio = gr.Audio(sources=["upload"], type="filepath", label="Guide audio (replaces the "
-                                            "video's soundtrack)", elem_id=f"{self.tab}_h3_guide_audio")
-                self.guide_frame = gr.Number(value=0, precision=0, label="Guide frame (negative counts from the end)",
-                                             elem_id=f"{self.tab}_h3_guide_frame")
-            # any H3 checkpoint: a Fun ControlNet-Union model patch (ComfyUI MiniMaxH3FunControlNetApply)
-            with gr.Accordion("Control", open=False, elem_id=f"{self.tab}_h3_control"):
-                gr.Markdown("Follow the motion and shapes of a video with a **Fun ControlNet** (put "
-                            "`minimax_h3_fun_controlnet_union_2.0` in `models/ControlNet`). Any video works: a "
-                            "preprocessor turns each frame into a pose, depth or edge map, saved next to the result. "
-                            "With a **mask** (white = redraw) the model redraws that part of the source video and keeps "
-                            "the rest; the source is the control video itself unless you add one. Use CFG 1.")
-                with gr.Row():
-                    self.control_model = gr.Dropdown(choices=control_names(), value="", label="Fun ControlNet",
-                                                     elem_id=f"{self.tab}_h3_control_model")
-                    refresh = gr.Button("🔄", elem_id=f"{self.tab}_h3_control_refresh", scale=0, min_width=40)
-                self.control_video = gr.Video(sources=["upload"], label="Control video",
-                                              elem_id=f"{self.tab}_h3_control_video")
-                self.preprocessor = gr.Dropdown(choices=list(PREPROCESSORS), value=list(PREPROCESSORS)[1],
-                                                label="Preprocessor", elem_id=f"{self.tab}_h3_control_preprocessor")
-                with gr.Row():
-                    self.control_mask = gr.File(file_types=["video", "image"], label="Inpainting mask (video or picture)",
-                                                elem_id=f"{self.tab}_h3_control_mask")
-                    self.control_source = gr.Video(sources=["upload"], label="Source video to redraw (optional)",
-                                                   elem_id=f"{self.tab}_h3_control_source")
-                with gr.Row():
-                    self.control_strength = gr.Slider(minimum=0.0, maximum=2.0, step=0.05, value=1.0, label="Strength",
-                                                      elem_id=f"{self.tab}_h3_control_strength")
-                    self.control_start = gr.Slider(minimum=0.0, maximum=1.0, step=0.01, value=0.0, label="Start",
-                                                   elem_id=f"{self.tab}_h3_control_start")
-                    self.control_end = gr.Slider(minimum=0.0, maximum=1.0, step=0.01, value=1.0, label="End",
-                                                 elem_id=f"{self.tab}_h3_control_end")
-                # labels unique in the panel: Forge keeps ui-config.json values by tab and label, so a second
-                # "Preprocessor" would start with the first one's value instead of Off
-                with gr.Accordion("Second control", open=False, elem_id=f"{self.tab}_h3_control2"):
-                    gr.Markdown("Another condition through the same Fun ControlNet, from the control video above unless "
-                                "you add one here, for example pose 0.7 with depth 0.3. The two add up: keep their "
-                                "strengths around 1 in total.")
-                    self.control2_video = gr.Video(sources=["upload"], label="Control video (optional)",
-                                                   elem_id=f"{self.tab}_h3_control2_video")
-                    self.preprocessor2 = gr.Dropdown(choices=[CONTROL2_OFF] + list(PREPROCESSORS), value=CONTROL2_OFF,
-                                                     label="Second preprocessor",
-                                                     elem_id=f"{self.tab}_h3_control2_preprocessor")
-                    with gr.Row():
-                        self.control2_strength = gr.Slider(minimum=0.0, maximum=2.0, step=0.05, value=0.3,
-                                                           label="Second strength",
-                                                           elem_id=f"{self.tab}_h3_control2_strength")
-                        self.control2_start = gr.Slider(minimum=0.0, maximum=1.0, step=0.01, value=0.0,
-                                                        label="Second start", elem_id=f"{self.tab}_h3_control2_start")
-                        self.control2_end = gr.Slider(minimum=0.0, maximum=1.0, step=0.01, value=1.0,
-                                                      label="Second end", elem_id=f"{self.tab}_h3_control2_end")
-                refresh.click(control_choices, outputs=[self.control_model], queue=False, show_progress=False)
+            # any H3 checkpoint (ui_media.py)
+            self.guide_fields()
+            self.control_fields()
             # after the generation, frame by frame with Forge's upscalers; the original video is kept
             with gr.Accordion("Upscale", open=False, elem_id=f"{self.tab}_h3_upscale"):
                 gr.Markdown("Upscales the finished video frame by frame and saves it next to the original, with "
@@ -215,13 +183,16 @@ class Panel:
 
     @property
     def inputs(self):
-        # the order integration.panel_media unpacks, then the Blank reference (integration.PANEL_BLANK)
-        return [self.output, self.audio, self.audio_shift, self.ref_media, self.keep_soundtrack, self.guide_video,
-                self.guide_soundtrack, self.guide_audio, self.guide_frame, self.control_model, self.control_video,
-                self.preprocessor, self.control_mask, self.control_source, self.control_strength, self.control_start,
-                self.control_end, self.control2_video, self.preprocessor2, self.control2_strength, self.control2_start,
-                self.control2_end, self.soundtrack, self.upscaler, self.upscale_by,
-                self.blank, self.blank_from, self.blank_to]
+        # the order integration.panel_media unpacks, then the Blank reference (integration.PANEL_BLANK) and the last
+        # frame (integration.PANEL_FRAMES)
+        return [self.output, self.audio, self.audio_shift, self.ref_media, self.keep_soundtrack, *self.media_inputs,
+                self.soundtrack, self.upscaler, self.upscale_by,
+                self.blank, self.blank_from, self.blank_to, self.last_frame, self.instruction]
+
+    @property
+    def frame_infotext_fields(self):
+        """The frame instruction box, from the infotext of a generation with a first or last frame."""
+        return [(self.instruction, frame_line.pasted)]
 
     @property
     def infotext_fields(self):
@@ -244,6 +215,22 @@ class Panel:
     def needed(self):
         ids = [f"{self.tab}_{name}" for name in NATIVE_CONTROLS]
         return ids + ["setting_sd_model_checkpoint", "setting_sd_modules", f"{self.tab}_h3_duration"]
+
+    def describe(self, saved, output, frames, stitch, pictures, last_frame, ref_media, guide_video, guide_audio,
+                 control_video, control_mask, *_pictures):
+        """The line at the top of the panel, and the Last frame shown only where it applies."""
+        saved = saved or {}
+        if not saved.get("active"):
+            return "", gr.update()
+        if saved.get("variant") in STILL_VARIANTS:
+            output = "Still image"
+        mode = saved.get("mode", "fl2va")
+        pictures = pictures if stitch else 0
+        video = output == "Video" and mode == "fl2va"
+        text = mode_text(output, frames, self.is_img2img, mode, pictures, last_frame, len(ref_media or ()),
+                         guide=bool(guide_video or guide_audio), control=bool(control_video), inpaint=bool(control_mask))
+        note = f"  \n{BOTH_LAST_FRAMES}" if video and last_frame and pictures else ""
+        return f"**Mode:** {text}{note}", gr.update(visible=video)
 
     def bind(self, trigger="?"):
         if self.bound:
@@ -304,12 +291,13 @@ class Panel:
                     components = resolve_components(info.filename, module_paths(module_values))
                     variant = components.variant
                     ref2va = components.mode == "ref2va"
-                    mode = ("**Mode:** Ref2VA, reference pictures" if components.mode == "ref2va"
-                            else "**Mode:** FL2VA, first and last frame")
+                    saved["mode"] = components.mode
+                    mode = ("**Checkpoint type:** Ref2VA, reference pictures" if components.mode == "ref2va"
+                            else "**Checkpoint type:** FL2VA, first and last frame")
                     if variant in STILL_VARIANTS:
                         ref2va = False
                         name = "P-H3-Image" if variant == PH3_IMAGE else "MiniMax-H3-Image"
-                        mode = f"**Mode:** {name}, still images from text or edited from pictures"
+                        mode = f"**Checkpoint type:** {name}, still images from text or edited from pictures"
                     summary = "  \n".join([mode] + [f"**{ROLE_LABELS[m.role].title()}:** {html.escape(m.path.name)} ({m.quantization})"
                                                     for m in components.models])
                     error = ""
@@ -368,12 +356,32 @@ class Panel:
                                   hidden_names, active, leaving, DETAIL_ACCORDIONS if still_only else ()) + [
                                   output_update, gr.update(visible=active and current == H3_IMAGE)]
 
+        switch, gallery = COMPONENTS.get(f"{self.tab}_h3_stitch"), COMPONENTS.get(STITCH_GALLERY.format(tab=self.tab))
+        facts = [self.saved, self.output, native[0], switch if switch is not None else gr.State(False), self.pictures,
+                 self.has_last, self.ref_media, self.guide_video, self.guide_audio, self.control_video, self.control_mask,
+                 gallery if gallery is not None else gr.State(None), self.last_frame]
+        described = dict(fn=self.describe, inputs=facts, outputs=[self.mode, self.frames], js=COUNT_PICTURES, queue=False,
+                         show_progress=False)
         for event in (checkpoint.change, self.output.change, modules.change):
-            event(update, inputs=inputs, outputs=outputs, queue=False, show_progress=False)
+            event(update, inputs=inputs, outputs=outputs, queue=False, show_progress=False).then(**described)
+        if switch is not None and gallery is not None:
+            gallery.upload(**described)
+            for component in (switch, gallery, COMPONENTS.get(f"{self.tab}_{STITCH_UPLOAD}")):
+                if component is not None:
+                    component.change(**described)
+            for name in STITCH_REMOVE:
+                button = COMPONENTS.get(f"{self.tab}_{name}")
+                if button is not None:
+                    quiet = dict(queue=False, show_progress=False)
+                    button.click(lambda: None, **quiet).then(lambda: time.sleep(REMOVE_WAIT), **quiet).then(**described)
+        for component in (native[0], self.last_frame, self.ref_media, self.guide_video, self.guide_audio,
+                          self.control_video, self.control_mask):
+            component.change(**described)
         # Frame changes update duration without overwriting any other native controls.
         native[0].change(lambda n, output: gr.update(value=f"{int(n)} frames / {FPS} FPS = {int(n) / FPS:.2f} seconds"),
                          inputs=[native[0], self.output], outputs=[duration], queue=False, show_progress=False)
-        gr.context.Context.root_block.load(update, inputs=inputs, outputs=outputs, queue=False, show_progress=False)
+        gr.context.Context.root_block.load(update, inputs=inputs, outputs=outputs, queue=False,
+                                           show_progress=False).then(**described)
         self.bound = True
         logger.info("H3 native controls connected for %s.", self.tab)
 

@@ -12,6 +12,7 @@ Everything here is plain torch, so the CPU tests check it without Forge; text_en
 import json
 import math
 import os
+import re
 from types import SimpleNamespace
 
 import numpy as np
@@ -46,7 +47,16 @@ CANVAS_MULTIPLE = 32
 FRAME_POSITION = 2.0 * (0.5 / 7) - 1.0
 ENCODE_SEED = 42
 
+# with pictures a short instruction edits <Picture 1>; one that names the picture to edit, or an edit brief from its
+# prompt upsampler, is encoded as it is (ComfyUI PH3ImageConditioning)
+PH3_EDIT = "Edit <Picture 1>. {}"
+PH3_EDIT_VERBATIM = re.compile(r"\s*(Edit <Picture \d+>|subject_definitions:)")
+
 TEXT_ENCODER_PREFIXES = {"model.language_model.": "model.", "model.visual.": "visual."}
+
+
+def edit_prompt(text: str) -> str:
+    return text.strip() if PH3_EDIT_VERBATIM.match(text) else PH3_EDIT.format(text)
 
 
 def is_text_encoder(sd) -> bool:

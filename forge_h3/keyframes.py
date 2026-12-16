@@ -1,16 +1,20 @@
 """First and last keyframes for image-to-video (FL2VA), from Forge Neo's own image inputs.
 
 As Forge Neo does for Wan 2.2: in img2img the input image is the first frame; the gallery of Forge Neo's built-in
-ImageStitch Integrated holds the last frame, in txt2img (last frame only) and in img2img (first and last frame).
+ImageStitch Integrated holds the last frame, in txt2img (last frame only) and in img2img (first and last frame). The H3
+panel has a Last frame field of its own, which wins over the gallery when both hold a picture.
 Forge resizes the input image itself (Resize mode). In img2img the last frame follows that same Resize mode; in txt2img,
 which has none, it is cover-cropped to the output size, as ComfyUI's MiniMaxH3ImageToVideo does.
 """
 
 import base64
 import io
+from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageOps
+
+from .contracts import H3Error
 
 IMAGE_STITCH = "ImageStitch Integrated"
 # Forge's Resize mode values
@@ -59,10 +63,25 @@ def settle_preserved_aspect(p) -> None:
     p.resize_mode = RESIZE_AND_FILL
 
 
-def last_frame(p, width: int, height: int):
-    """The last keyframe from ImageStitch's gallery at the output size, resized as the first frame is; None without one."""
+def panel_picture(value):
+    """The panel's Last frame: a picture from the UI; through the API base64, or the path of a file on this machine."""
+    try:
+        if isinstance(value, str) and len(value) < 1024 and Path(value).is_file():
+            return Image.open(value)
+        return load(value)
+    except (OSError, ValueError) as error:
+        raise H3Error(f"The H3 Last frame is not a picture that can be read: {error}") from error
+
+
+def last_frame(p, width: int, height: int, chosen=None):
+    """The last keyframe at the output size, resized as the first frame is: the panel's Last frame (chosen), else the
+    first picture in ImageStitch's gallery; None without either."""
     global _warned_extra
     images = stitch_gallery(p)
+    if chosen is not None:
+        if images:
+            print(f"[MiniMax H3] the panel's Last frame is used; {IMAGE_STITCH} is left out.")
+        images = [chosen]
     if not images:
         return None
     if len(images) > 1 and not _warned_extra:

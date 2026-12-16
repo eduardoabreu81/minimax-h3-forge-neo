@@ -60,14 +60,21 @@ class VideoBlockTests(unittest.TestCase):
         self.assertEqual(grid.tolist(), [[1, 4, 4]])  # 64 x 64 after rounding
 
 
-    def test_the_prompt_reserve_grows_with_the_reference_video(self):
-        # a 1080x1920 frame pair is 34 x 60 merged tokens; 6 blocks (5 s at 2 FPS) need ~4 GB on top of the weights
+    def test_the_prompt_reserve_covers_what_was_measured(self):
+        # (tokens of the pass, peak in MiB) on an A40 with the 32B int8 encoder and with P-H3-Image's 4B
         from forge_h3.native.layout import prompt_memory
-        per_token = prompt_memory([], [(1080, 1920)]) - prompt_memory([], [])
-        self.assertEqual(per_token, (34 * 60 + 8) * (25600 * 8 + 5120 * 32))
-        video = prompt_memory([(1024, 1536)], [(1080, 1920)] * 6)
-        self.assertGreater(video, 4 * 1024 ** 3)
-        self.assertLess(prompt_memory([], []), 1024 ** 3)  # a text prompt keeps the default reserve
+        mib = 1024 ** 2
+        first_last = prompt_memory([(768, 1152)] * 2, [])
+        for pictures, blocks, peak in (([(768, 1152)], [], 819), ([(768, 1152)] * 2, [], 1237), ([(768, 1152)] * 9, [], 4226),
+                                       ([(1024, 1536)] * 4, [], 3291), ([(1024, 1024)] * 16, [], 9438), ([(2912, 2912)], [], 3998),
+                                       ([], [(720, 1280)] * 2, 1252), ([], [(1080, 1920)] * 5, 5615), ([(768, 1152)] * 2, [(720, 1280)] * 15, 8528)):
+            reserve = prompt_memory(pictures, blocks) / mib
+            self.assertGreater(reserve, peak * 1.25)
+            self.assertLess(reserve, peak * 2.6)
+        for pictures, peak in (([(1024, 1024)], 308), ([(768, 1152)] * 2, 506), ([(1024, 1024)] * 4, 1201), ([(1024, 1024)] * 9, 2880)):
+            self.assertGreater(prompt_memory(pictures, [], 2560, 9728, 5) / mib, peak * 1.25)
+        self.assertGreater(first_last, 1372 * mib)  # what was free when the second clip in a row ran out of memory
+        self.assertLess(prompt_memory([], []), 0.8 * 1024 ** 3)  # a text prompt keeps Forge's default reserve
 
 
 if __name__ == "__main__":

@@ -85,6 +85,11 @@ class FakeTextEngine:
 
     def __init__(self):
         self.images, self.audios, self.videos, self.vision_spans = [], 0, [], []
+        self.reserved_for = None
+
+    def working_memory(self, pictures, video_blocks):
+        self.reserved_for = list(pictures), list(video_blocks)
+        return 0
 
     def __call__(self, texts, images=(), audios=0, videos=(), plain_too=False):
         self.images, self.audios, self.videos, self.plain_too = list(images), audios, list(videos), plain_too
@@ -391,6 +396,8 @@ class FlowTests(unittest.TestCase):
         # <Picture 1>, <Picture 2> in gallery order, each scaled to the 96x64 clip area at most, sides rounded to 32
         images = self.engine.text_processing_engine_h3.images
         self.assertEqual([tuple(i.shape) for i in images], [(1, 32, 128, 3), (1, 64, 32, 3)])
+        # the text encoder's working memory is asked for both, at the sizes it sees
+        self.assertEqual(self.engine.text_processing_engine_h3.reserved_for, ([(32, 128), (64, 32)], []))
         generation = self.engine.generation
         self.assertEqual(generation.keyframes, [])
         self.assertEqual([(r["kind"], r["latent_h"], r["latent_w"], tuple(r["latent"].shape)) for r in generation.refs],
@@ -499,6 +506,7 @@ class FlowTests(unittest.TestCase):
         self.assertEqual((tuple(shown["frames"].shape), shown["timestamps"], shown["soundtrack"]),
                          ((4, 32, 32, 3), [0.0, 0.5, 1.0, 1.5], True))
         self.assertEqual(self.engine.text_processing_engine_h3.audios, 1)
+        self.assertEqual(self.engine.text_processing_engine_h3.reserved_for[1], [(32, 32)] * 2)  # one per frame pair
         dit = self.engine.forge_objects.unet.model.diffusion_model
         out = dit(p.modified_noise, torch.tensor([900.0]), cond[0].unsqueeze(0))
         self.assertTrue(torch.isfinite(out).all())
@@ -810,7 +818,7 @@ class FlowTests(unittest.TestCase):
             canny.slider_1 = Parameter(None, True)
             with self.assertRaisesRegex(H3Error, "The canny preprocessor failed: TypeError"):
                 integration.run_preprocessor("canny", 384)(np.zeros((4, 4, 3), dtype=np.uint8))
-            with self.assertRaisesRegex(H3Error, "Forge Neo has no mlsd preprocessor"):
+            with self.assertRaisesRegex(H3Error, "Forge has no mlsd preprocessor"):
                 integration.run_preprocessor("mlsd", 384)
 
     def test_ref2va_takes_up_to_nine_pictures(self):

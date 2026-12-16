@@ -15,7 +15,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from . import sparse
+from . import progress, sparse
 from .dit import DiTBlock
 from .layout import pad_to_patch_size, patchify_video
 from .video_vae import IMAGENET_MEAN
@@ -183,6 +183,7 @@ def apply_controls(runs, blocks, h, t_emb, mod_segments, rope_freqs, transformer
     streams = [None] * len(runs)
     starts = {run.model.injection_layers[0] for run in runs}
     audio_pos = layout.audio_pos.to(h.device)
+    tracker = progress.current()
     for i, block in enumerate(blocks):
         transformer_options["block_index"] = i
         pristine = h.clone() if i in starts else None
@@ -200,6 +201,8 @@ def apply_controls(runs, blocks, h, t_emb, mod_segments, rope_freqs, transformer
             skip[audio_pos] = 0
             h.add_(skip, alpha=run.strength)
         del pristine
+        if tracker is not None:
+            tracker.block()
     return h
 
 

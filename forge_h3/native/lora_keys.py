@@ -53,22 +53,25 @@ def _block(name):
     return None
 
 
-def diffusers_key_map(diffusion_model, prefix: str = PREFIX) -> dict:
+def diffusers_key_map(diffusion_model, prefix: str = PREFIX, attention=None, mlp=None) -> dict:
     """{LoRA key: Forge patch target} for the diffusers names of an H3 DiT's attention and MLP layers. A target is the
-    weight's key, or (key, offset, transform) as Forge's add_patches takes it."""
-    from .dit import MLP, Attention
+    weight's key, or (key, offset, transform) as Forge's add_patches takes it. attention and mlp: the DiT's layer
+    classes when they are not the extension's own (ComfyUI's, on reForge; the layers have the same names and shapes)."""
+    if attention is None or mlp is None:
+        from .dit import MLP, Attention
+        attention, mlp = Attention, MLP
     key_map = {}
     for name, module in diffusion_model.named_modules():
         block = _block(name)
         if block is None:
             continue
         base, child = block
-        if child == "attn" and isinstance(module, Attention):
+        if child == "attn" and isinstance(module, attention):
             weight = f"{prefix}{name}.qkv_proj.weight"
             inner = module.heads * module.head_dim
             targets = {f"{base}.attn.to_{part}": (weight, (0, i * inner, inner)) for i, part in enumerate("qkv")}
             targets[f"{base}.attn.to_out.0"] = f"{prefix}{name}.out_proj.weight"
-        elif child == "mlp" and isinstance(module, MLP):
+        elif child == "mlp" and isinstance(module, mlp):
             targets = {f"{base}.ff.net.0.proj": (f"{prefix}{name}.fc1.weight", None, SWAP_HALVES),
                        f"{base}.ff.net.2": f"{prefix}{name}.fc2.weight"}
         else:

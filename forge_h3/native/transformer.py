@@ -18,7 +18,7 @@ import torch.nn as nn
 from ..blank_reference import active as blank_active
 from ..blank_reference import blank_split
 from ..contracts import raise_pending_error
-from . import fun_control, half, kernels, lora
+from . import fun_control, half, kernels, lora, progress
 from .dit import (
     SEGMENT_TAG,
     DiTBlock,
@@ -386,6 +386,9 @@ class MiniMaxH3Model(nn.Module):
         # rotation table computed once per forward, consumed by the kitchen split-half rope
         rope_freqs = rope_rotation_table(self.rope_freqs(layout.position_ids, device), dtype)
 
+        tracker = progress.current()
+        if tracker is not None:
+            tracker.begin(1.0 - t_v, transformer_options.get("sample_sigmas"), len(self.blocks), device)
         controls = [run for run in payload.get("controls", ()) if run.active(float(sigma_v))]
         if controls:
             # the Fun ControlNet streams run next to its blocks (native/fun_control.py)
@@ -395,6 +398,8 @@ class MiniMaxH3Model(nn.Module):
             for i, block in enumerate(self.blocks):
                 transformer_options["block_index"] = i
                 h = block(h, t_emb, mod_segments, rope_freqs, transformer_options)
+                if tracker is not None:
+                    tracker.block()
 
         # target streams are single contiguous segments (audio then video, last two; the image model has no audio)
         va, vb, _ = next(s for s in layout.segments if s[2] == "video")
