@@ -94,9 +94,16 @@ def capture(component, **kwargs):
         if elem_id in ("txt2img_batch_size", "img2img_batch_size"):
             key = elem_id.replace("batch_size", "h3_duration")
             if key not in COMPONENTS:
-                COMPONENTS[key] = gr.Markdown(value="", visible=False, elem_id=key)
+                COMPONENTS[key] = start_hidden(gr.Markdown(value="", visible=False, elem_id=key))
         if elem_id in ("setting_sd_model_checkpoint", "setting_sd_modules", "forge_ui_preset"):
             bind_all(elem_id)
+
+
+def start_hidden(component):
+    """Forge's Gradio 6 port turns visible=False into "hidden" for anything with an elem_id, and a "hidden" component
+    updated before its tab is first opened (hide on load, show for the checkpoint) stays hidden. On Gradio 4 nothing changes."""
+    component.visible = False
+    return component
 
 
 class Panel(MediaFields):
@@ -108,6 +115,7 @@ class Panel(MediaFields):
         self.pictures = gr.Number(value=0, precision=0, visible=False)
         self.has_last = gr.Number(value=0, precision=0, visible=False)
         with gr.Accordion("MiniMax H3", open=False, visible=False, elem_id=f"{self.tab}_h3_panel") as self.accordion:
+            start_hidden(self.accordion)
             # what the inputs make with the selected checkpoint, and how long it is (describe)
             self.mode = gr.Markdown("", elem_id=f"{self.tab}_h3_mode")
             self.output = gr.Radio(["Video", "Still image"], value="Video", label="Output", elem_id=f"{self.tab}_h3_output")
@@ -127,6 +135,7 @@ class Panel(MediaFields):
                             "reference pictures, `<Picture 1>`, `<Picture 2>`... in order.")
             # video with an FL2VA checkpoint only
             with gr.Column(visible=False, elem_id=f"{self.tab}_h3_frames") as self.frames:
+                start_hidden(self.frames)
                 self.last_frame = gr.Image(type="pil", sources=["upload", "clipboard"], label="Last frame", height=240,
                                            elem_id=f"{self.tab}_h3_last_frame")
                 self.instruction = gr.Checkbox(value=True, label="Add MiniMax's frame instruction to the prompt",
@@ -138,6 +147,7 @@ class Panel(MediaFields):
             # MiniMax-H3-Image only: a black <Picture 1> for part of the denoising (blank_reference.py, aoleg's fork)
             with gr.Accordion("Blank reference (experimental)", open=False, visible=False,
                               elem_id=f"{self.tab}_h3_blank_reference") as self.blank_accordion:
+                start_hidden(self.blank_accordion)
                 gr.Markdown("Gives MiniMax-H3-Image a black picture as if for an edit, without editing anything: denser "
                             "colour and less pixel-level grit at 16 MP. **From** and **to** are percentages of the "
                             "denoising: each sixth is one of the model's six steps, so 33 starts at the third and keeps "
@@ -153,6 +163,7 @@ class Panel(MediaFields):
             # Ref2VA only: the H3 panel's own video and audio inputs, as ImageStitch Integrated takes pictures only
             with gr.Accordion("Reference video and audio", open=False, visible=False,
                               elem_id=f"{self.tab}_h3_reference_media") as self.reference_media:
+                start_hidden(self.reference_media)
                 gr.Markdown(f"Up to {MAX_REF_VIDEOS} videos and {MAX_REF_AUDIOS} audio clips, each at least 2 seconds, "
                             "15 seconds in all per kind: longer videos are cut to their first seconds, sound included. "
                             "Each kind is numbered in upload order: videos are `<Video 1>`, `<Video 2>`...; `<Audio j>` "

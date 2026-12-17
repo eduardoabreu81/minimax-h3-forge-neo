@@ -49,6 +49,31 @@ class GradioSmoke(unittest.TestCase):
         self.assertEqual(len({id(fn.fn) for fn in demo.fns.values()
                               if getattr(fn.fn, "__name__", "") == "update"}), 2)
 
+    def test_panels_start_hidden_where_forge_makes_them_hidden_in_place(self):
+        # Forge's Gradio 6 port creates anything with visible=False and an elem_id as visible="hidden", and such a panel
+        # misses the update that shows it when the checkpoint was chosen before the tab was first opened
+        import gradio as gr
+
+        from forge_h3 import ui
+        ui.reset()
+        self.addCleanup(ui.reset)
+
+        def port(original):
+            def init(component, *args, **kwargs):
+                original(component, *args, **kwargs)
+                if kwargs.get("visible") is False and kwargs.get("elem_id"):
+                    component.visible = "hidden"
+            return init
+
+        with patch.object(gr.Accordion, "__init__", port(gr.Accordion.__init__)), \
+                patch.object(gr.Column, "__init__", port(gr.Column.__init__)), \
+                patch.object(gr.Markdown, "__init__", port(gr.Markdown.__init__)), gr.Blocks():
+            ui.capture(gr.Slider(1, 8, value=1, elem_id="txt2img_batch_size"))
+            panel = ui.Panel(False)
+            for component in (panel.accordion, panel.frames, panel.blank_accordion, panel.reference_media,
+                              ui.COMPONENTS["txt2img_h3_duration"]):
+                self.assertIs(component.visible, False, component.elem_id)
+
     def test_panel_labels_are_unique_for_ui_config(self):
         # Forge's ui_loadsave keys saved values by tab and label (accordions left out): two inputs with one label
         # share a value, which once turned the second control on by itself
