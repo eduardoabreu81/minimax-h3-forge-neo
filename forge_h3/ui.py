@@ -111,9 +111,11 @@ class Panel(MediaFields):
         self.tab = "img2img" if is_img2img else "txt2img"
         self.is_img2img = is_img2img
         self.saved = gr.State({"active": False})
-        # how many pictures ImageStitch's gallery holds, and whether the Last frame has one (COUNT_PICTURES)
-        self.pictures = gr.Number(value=0, precision=0, visible=False)
-        self.has_last = gr.Number(value=0, precision=0, visible=False)
+        # how many pictures ImageStitch's gallery holds, and whether the Last frame has one (COUNT_PICTURES). The group keeps
+        # them out of the top-level form that Tabs Extension takes for the Script dropdown's (issue #17)
+        with gr.Group(visible=False):
+            self.pictures = gr.Number(value=0, precision=0, visible=False)
+            self.has_last = gr.Number(value=0, precision=0, visible=False)
         with gr.Accordion("MiniMax H3", open=False, visible=False, elem_id=f"{self.tab}_h3_panel") as self.accordion:
             start_hidden(self.accordion)
             # what the inputs make with the selected checkpoint, and how long it is (describe)
