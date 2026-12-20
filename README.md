@@ -109,6 +109,7 @@ Every prompt, the exact settings and the generation times - plus more clips, Fas
 - Picture and sound are generated together and saved as one MP4, shown in Forge's usual result area
 - Up to **15 seconds** per clip, at 24 frames per second
 - **Include generated audio** checkbox for a silent video
+- **Better sound** checkbox - with a speed LoRA or pi-H3, H3 redoes the sound without the LoRAs after the clip is made, watching the clip; the picture does not change
 - **Still image** output: a true single frame, in txt2img or edited from an input image and reference pictures, with the method from [Fizgig H3 Still](https://github.com/shootthesound/ComfyUI-Fizgig-H3-Still) by Peter Neill (MIT)
 
 ### 🖼️ MiniMax-H3-Image (Experimental)
@@ -191,6 +192,7 @@ Every prompt, the exact settings and the generation times - plus more clips, Fas
 
 ### ⚡ Faster Generation
 
+- **pi-H3** by Lakonik - H3 video in **4 or 2 steps**, the fastest way to make a clip, from text, a first frame or reference pictures
 - **Turbo LoRAs** - 8 steps instead of 20, about twice as fast
 - **Acc 8-Step LoRAs** by alibaba-pai - 8 steps with the look of 20, and they work together with other LoRAs. A LoRA made for the full checkpoint also works on the pruned one and the other way round when a checkpoint of the other build is in your checkpoints folder; without it, the layers that do not fit are left out with one clear message
 - **pDMD** - MiniMax-H3-Image and P-H3-Image in 2 or 4 steps
@@ -239,12 +241,13 @@ The extension also runs on **[reForge](https://github.com/Panchovix/stable-diffu
 
 - **Motion control** that follows a whole video, a **second control** and **inpainting** with a mask
 - **Guide** - a video or a voice anchored at any frame
+- **pi-H3** in 2 or 4 steps
 - **Soundtrack** - keep the original sound of a source
 - **Audio shift**
 
 **Files** - Wan2GP's checkpoints, int8 text encoder and VAEs load as they are.
 
-**Only on Forge Neo:** the [smaller text encoders](#-smaller-text-encoders-experimental) with Plato's Key, Sparse Attention, the UI presets, and the panel's mode line, Last frame field, instruction line and progress inside each step. On reForge, **Family defaults** gives the model's settings.
+**Only on Forge Neo:** the [smaller text encoders](#-smaller-text-encoders-experimental) with Plato's Key, Sparse Attention, Better sound, the UI presets, and the panel's mode line, Last frame field, instruction line and progress inside each step. On reForge, **Family defaults** gives the model's settings.
 
 How to set it up, with the exact settings of the clips: [reForge](https://github.com/eduardoabreu81/minimax-h3-forge-neo/wiki/reForge) on the wiki.
 
@@ -280,6 +283,8 @@ How to set it up, with the exact settings of the clips: [reForge](https://github
 | :--- | :--- | :--- |
 | Ref2VA checkpoint (reference pictures, videos, sounds) | [minimax_h3_ref2va_pruned_int8_convrot](https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors) | `models/Stable-diffusion` |
 | Fun ControlNet (motion control, inpainting) | [minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot](https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/model_patches/minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors) (Kijai) | `models/ControlNet` |
+| pi-H3 adapter, 4 steps (Lakonik) | [pi_h3_1_5_4step_adapter](https://huggingface.co/Lakonik/pi-H3/resolve/main/pi_h3_1_5_4step_adapter/diffusion_pytorch_model.safetensors) - save it as `pi_h3_1_5_4step_adapter.safetensors` | `models/Lora` |
+| pi-H3 adapter, 2 steps (Lakonik) | [pi_h3_1_5_2step_adapter](https://huggingface.co/Lakonik/pi-H3/resolve/main/pi_h3_1_5_2step_adapter/diffusion_pytorch_model.safetensors) - save it as `pi_h3_1_5_2step_adapter.safetensors` | `models/Lora` |
 | Acc 8-Step LoRA, FL2VA | [MiniMax-H3-FL2VA-Acc-8Step_pruned_comfy](https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/loras/MiniMax-H3-FL2VA-Acc-8Step_pruned_comfy.safetensors) (Kijai) | `models/Lora` |
 | Acc 8-Step LoRA, Ref2VA | [MiniMax-H3-Ref2VA-Acc-8Step_pruned_comfy](https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/loras/MiniMax-H3-Ref2VA-Acc-8Step_pruned_comfy.safetensors) (Kijai) | `models/Lora` |
 | Sol VAE (faster video decoding) | [minimax_h3_sol_vae_int8_convrot](https://huggingface.co/DeepBeepMeep/MiniMax-H3/resolve/main/minimax_h3/minimax_h3_sol_vae_int8_convrot.safetensors) (Wan2GP), in place of the video VAE | `models/VAE` |
@@ -343,14 +348,15 @@ Instead of its checkpoint, H3's own `minimax_h3_fl2va` checkpoint with PrunaAI's
 | Setup | Sampler | Schedule type | Steps | CFG | Shift |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Regular** (the MiniMax H3 preset) | Res Multistep | Simple | 20 | 1 | 12 |
-| **Turbo LoRA** at weight 1 | Res Multistep | Simple | 8, or 12 with speech | 1 | 6 |
+| **pi-H3 adapter** at weight 1 | **Euler** | not used (its own) | 4, or 2 for drafts | 1 | not used (12) |
+| **Turbo LoRA** at weight 1 | **Euler** | Simple | 8 | 1 | 12 |
 | **FastH3** checkpoint | Res Multistep | Simple | 8 | 1 | 10 |
 | **Acc 8-Step LoRA** at weight 1 | **Euler** | Simple | 8 | 1 | 12 |
 | **P-H3-Image** (the P-H3-Image preset) | **Euler** | not used (its own) | 8 | 1 | not used (1) |
 | **MiniMax-H3-Image** (the MiniMax-H3-Image preset) | H3-Image LCM | Simple | 6 | 1 | not used |
 | **pDMD LoRA** at weight 1, either image model | **Euler** | not used (the LoRA's) | 4 (2 also works, best with P-H3-Image) | 1 | not used (12) |
 
-Start from the **MiniMax H3** preset (**h3** on an older Forge Neo) and change the steps and Shift by hand for a turbo LoRA or FastH3, or keep them in Forge's **Preset Editor**, on that preset or saved as a new one (on an older Forge Neo, on the **H3** page of **Settings**).
+Start from the **MiniMax H3** preset (**h3** on an older Forge Neo) and change the sampler and steps by hand for pi-H3 or a turbo LoRA (and the Shift for FastH3), or keep them in Forge's **Preset Editor**, on that preset or saved as a new one (on an older Forge Neo, on the **H3** page of **Settings**).
 
 **Launch options** - two Forge Neo flags worth adding for H3. They go in `COMMANDLINE_ARGS`, in `webui-user.bat` on Windows or `webui-user.sh` on Linux, for example `set COMMANDLINE_ARGS=--cuda-malloc --use-ck-attention`:
 
@@ -404,6 +410,8 @@ With the default range, a person or object turning on itself may "morph" instead
 - For a first **and** last frame, use pictures whose background can really change from one to the other. With a moving subject over the same background in both, the background may cross-fade halfway
 - With reference pictures, say in the prompt what each one should keep - face, hair, clothes, the shape of an object - and keep `ref2va` in the checkpoint's file name, which is how the extension recognizes it
 - For first and last frame, use pictures with the same proportions as the video. In img2img both follow **Resize mode**: **Resize and fill** keeps the whole picture, and **Preserve Aspect Ratio** gives the video the proportions of the first one. In txt2img the last frame is cropped to the video size
+- **pi-H3** works with the pruned checkpoints (the files listed above), FL2VA and Ref2VA. Use the adapters without `dwd` in the name: the DWD ones are not supported. It likes detailed prompts in MiniMax's format, and **Sparse Attention Integrated** makes it faster still
+- Try **Better sound** when a fast clip sounds metallic. It takes about half a minute more, and the voice may come out different, so compare it with the clip without it
 - With a turbo LoRA on long clips, set **Diffusion in Low Bits** to **Automatic (fp16 LoRA)** to save system RAM; on shorter clips the default **Automatic** is slightly faster
 - For a sharp live preview, set **Live Preview Method** to **TAESD** in Forge's settings - the preview decoder downloads by itself
 - With **motion control**, describe the person and the place, not the moves - a detailed choreography in the prompt wins over the control video
@@ -437,6 +445,8 @@ With the default range, a person or object turning on itself may "morph" instead
 - **[unsloth](https://huggingface.co/unsloth/MiniMax-H3-GGUF)** - GGUF checkpoints
 - **[madebyollin](https://github.com/madebyollin/taehv)** - the taeh3 live preview decoder
 - **[lightx2v](https://github.com/ModelTC/Minimax-H3-Turbo)** - turbo LoRA settings
+- **[Lakonik](https://github.com/Lakonik/ComfyUI-piFlow)** - pi-H3 and ComfyUI-piFlow (Apache-2.0), the reference of the adapter loading and its schedule
+- **[the_frizzy1](https://github.com/Thefrizzy1/The_frizzy1-Workflows)** - the Better sound idea, from the H3 Ultimate Max workflow
 - **[alibaba-pai](https://huggingface.co/alibaba-pai)** - the Fun ControlNet-Union and the Acc 8-Step LoRAs
 - **[akatz-ai](https://huggingface.co/akatz-ai/MiniMax-H3-Character-Swap-LoRA)** - the Character Swap LoRA
 - **[alisson-anjos](https://github.com/alisson-anjos/ComfyUI-H3-Text-Encoders)** - the Plato's Key text encoders for H3 (keys at [Alissonerdx/TE-PK-Minimax-H3](https://huggingface.co/Alissonerdx/TE-PK-Minimax-H3)), after [Plato's Key](https://hazyresearch.stanford.edu/blog/2026-11-25-platos-key) by Hazy Research; Comfy-Org for the Qwen 3.5 files
