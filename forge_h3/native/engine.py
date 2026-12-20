@@ -226,6 +226,10 @@ class MiniMaxH3Engine(ForgeDiffusionEngine):
         self.blank_window = None
         # the clip's frames when the prompt gets MiniMax's instruction line for a first or last frame, else 0
         self.frame_instruction = 0
+        # Better sound (better_sound.py): set by the script for every generation; the prompt's encoded states, kept from
+        # the last positive encode (Forge reuses them while the prompt stays the same), for the sound pass
+        self.better_sound = False
+        self.positive_states = None
 
     def _h3_predictor(self, estimated_config):
         """MiniMax-H3-Image samples on the sigma grid its output heads were distilled on (sampling.py), so Forge's own
@@ -347,6 +351,16 @@ class MiniMaxH3Engine(ForgeDiffusionEngine):
         """The audio stream's flow shift (ComfyUI's ModelSamplingMiniMaxH3 shift_audio); set for every H3 generation."""
         self.audio_shift = ph3.SHIFT if self.variant in STILL_VARIANTS else float(shift)
         self.forge_objects.unet.model.diffusion_model.sigma_shift_audio = self.audio_shift
+
+    def set_flow_shifts(self, video: float, audio: float) -> None:
+        """Both flow shifts at once, after prepare(): an adapter trained on its own (pi-H3: 12 / 3) whatever the Shift
+        slider and the panel's Audio shift. The DiT maps the video sigma to the audio one with them, and the generation's
+        audio scale follows."""
+        self.video_shift, self.audio_shift = float(video), float(audio)
+        diffusion_model = self.forge_objects.unet.model.diffusion_model
+        diffusion_model.sigma_shift_video, diffusion_model.sigma_shift_audio = self.video_shift, self.audio_shift
+        if self.generation is not None:
+            self.generation.audio_scale = self.video_shift / self.audio_shift
 
     def set_image_grid(self, grid) -> None:
         """MiniMax-H3-Image: the sigma grid the selected file declares for its PDD heads (integration.py reads it from
@@ -519,10 +533,12 @@ class MiniMaxH3Engine(ForgeDiffusionEngine):
         memory_management.load_models_gpu([self.forge_objects.clip.patcher],
                                           memory_required=engine.working_memory(pictures, blocks))
         # the same pictures and audio labels for the prompt and the negative prompt: they come before either text
-        if getattr(self, "blank_window", None) is not None and images:
-            # a blank reference for part of the denoising: the prompt with the black picture, then without it
-            return engine(prompt, images=images, audios=len(self.reference_audios), videos=videos, plain_too=True)
-        return engine(prompt, images=images, audios=len(self.reference_audios), videos=videos)
+        # a blank reference for part of the denoising: the prompt with the black picture, then without it
+        blank = getattr(self, "blank_window", None) is not None and bool(images)
+        states = engine(prompt, images=images, audios=len(self.reference_audios), videos=videos, plain_too=blank)
+        if states and not getattr(prompt, "is_negative_prompt", False):
+            self.positive_states = states[0].detach()
+        return states
 
     @torch.inference_mode()
     def get_prompt_lengths_on_ui(self, prompt: str) -> tuple[int, int]:
@@ -538,6 +554,16 @@ class MiniMaxH3Engine(ForgeDiffusionEngine):
         if self.mode == "fl2va":
             self.first_frame = x[:1].float().mul(0.5).add(0.5).clamp(0.0, 1.0).movedim(1, -1).cpu()
         return torch.zeros((1, 1, 1, 1), device=x.device)
+
+    def _redo_sound(self, frames: torch.Tensor, audio: torch.Tensor) -> torch.Tensor:
+        """Better sound (better_sound.py): the clip's audio latent redone by the DiT without this generation's LoRAs,
+        watching the decoded frames [3, T, H, W] shrunk to a small size. Any failure keeps the audio as it was."""
+        from . import better_sound
+        try:
+            return better_sound.redo_with_engine(self, frames, audio)
+        except Exception as e:  # noqa: BLE001 - the clip is made; its first sound is still good
+            print(f"[MiniMax H3] Better sound failed, the clip keeps the sound it was made with: {e}")
+            return audio
 
     def _steppe_decode(self, video: torch.Tensor) -> torch.Tensor:
         """A MiniMax-H3-Image still's latent [1, 24, 1, h, w] translated to the FLUX.2 VAE's latent by Steppe and decoded
@@ -596,6 +622,8 @@ class MiniMaxH3Engine(ForgeDiffusionEngine):
 
         # a single-frame still has no soundtrack to write
         if generation.shapes.video[2] > 1 and self.audio_vae is not None:
+            if getattr(self, "better_sound", False):
+                audio = self._redo_sound(frames, audio)
             memory_management.load_model_gpu(self.audio_vae.patcher)
             waveform = self.audio_vae.first_stage_model.decode(audio.to(self.audio_vae.device, torch.float32))
             generation.waveform = waveform[0].float().cpu()

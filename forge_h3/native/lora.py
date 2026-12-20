@@ -24,6 +24,27 @@ import torch
 import torch.nn.functional as F
 
 _applied_log = set()
+# token rows per piece of a low-rank update: the update of a whole clip is tokens x output rows (32 000 x 28 672 for
+# mlp.fc1 at 1344x768, 124 frames: 1.8 GB in bf16), next to the layer's own output of the same size; in pieces of this many
+# rows it stays under half a gigabyte, which the script reserves (integration._reserve_low_rank)
+ROWS = 8192
+
+
+def piece_bytes(out_features: int, element_size: int = 2) -> int:
+    """The working memory of one piece of a low-rank update for a layer with this many output rows."""
+    return ROWS * int(out_features) * int(element_size)
+
+
+def _add_update(out, low, up, scale, row):
+    """out (the layer's output, a fresh tensor) += scale * up(low), on rows row..row + len(up) of its last axis or all of
+    them, in pieces of ROWS tokens and scaled in place, so the update never holds a whole clip at once."""
+    target = out if row is None else out[..., row:row + up.shape[0]]
+    if target.dim() != 2 or target.shape[0] <= ROWS:
+        target += F.linear(low, up).mul_(scale).to(out.dtype)
+        return out
+    for start in range(0, target.shape[0], ROWS):
+        target[start:start + ROWS] += F.linear(low[start:start + ROWS], up).mul_(scale).to(out.dtype)
+    return out
 
 
 class SwapHalves:
@@ -141,17 +162,33 @@ class LowRankForward:
             low = projected.get(id(down))
             if low is None:
                 low = projected[id(down)] = F.linear(x, down)
-            update = (F.linear(low, up) * scale).to(out.dtype)
-            if row is None:
-                out = out + update
-            else:
-                # the layer's output is a fresh tensor: its rows take the update in place
-                out[..., row:row + update.shape[-1]] += update
+            # the layer's output is a fresh tensor: it takes the update in place
+            out = _add_update(out, low, up, scale, row)
         return out
 
 
 def _quantized_layers(diffusion_model):
     return [m for m in diffusion_model.modules() if hasattr(m, "weight_function") and getattr(m, "layout_type", None) is not None]
+
+
+def reserve_bytes(unet) -> int:
+    """Working memory to reserve for the on-the-fly low-rank updates of this UNet patcher's LoRAs: two pieces (the piece
+    and a cast of it) of the widest quantized layer they patch; 0 when they patch none. Forge sizes the sampling memory
+    from the packed latent alone and would leave no room for them."""
+    diffusion_model = getattr(getattr(unet, "model", None), "diffusion_model", None)
+    keys = set(getattr(unet, "weight_wrapper_patches", None) or {}) | set(getattr(unet, "patches", None) or {})
+    widest = 0
+    for key in keys:
+        if not (isinstance(key, str) and key.startswith("diffusion_model.") and key.endswith(".weight")):
+            continue
+        module = diffusion_model
+        for part in key[len("diffusion_model."):-len(".weight")].split("."):
+            module = getattr(module, part, None)
+            if module is None:
+                break
+        if module is not None and getattr(module, "layout_type", None) is not None:
+            widest = max(widest, int(getattr(module, "out_features", 0) or 0))
+    return 2 * piece_bytes(widest) if widest else 0
 
 
 @contextlib.contextmanager

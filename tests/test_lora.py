@@ -224,5 +224,62 @@ class LowRankTests(unittest.TestCase):
         self.assertEqual((layer.int8_calls, layer.merged_calls), (1, 0))
 
 
+@unittest.skipIf(torch is None, "needs torch and comfy-kitchen")
+class PieceTests(unittest.TestCase):
+    def test_an_update_in_pieces_matches_the_whole_one_on_all_rows_and_on_a_row_range(self):
+        from unittest.mock import patch
+
+        from forge_h3.native import lora
+        torch.manual_seed(1)
+        low, up = torch.randn(23, 4), torch.randn(6, 4)
+        for row in (None, 3):
+            base = torch.randn(23, 12) if row is not None else torch.randn(23, 6)
+            whole = lora._add_update(base.clone(), low, up, 0.7, row)
+            with patch.object(lora, "ROWS", 5):
+                pieces = lora._add_update(base.clone(), low, up, 0.7, row)
+            expected = base.clone()
+            target = expected if row is None else expected[:, row:row + 6]
+            target += 0.7 * low @ up.T
+            self.assertTrue(torch.allclose(whole, expected, atol=1e-5))
+            self.assertTrue(torch.allclose(pieces, expected, atol=1e-5))
+            if row is not None:
+                self.assertTrue(torch.equal(pieces[:, :3], base[:, :3]) and torch.equal(pieces[:, 9:], base[:, 9:]))
+
+    def test_the_reserve_follows_the_widest_quantized_layer_a_lora_patches(self):
+        from forge_h3.native import lora
+        root = nn.Module()
+        root.fc1, root.fc2, root.plain = QuantLinear(8, 64), QuantLinear(64, 8), nn.Linear(8, 512)
+        unet = types.SimpleNamespace(model=types.SimpleNamespace(diffusion_model=root),
+                                     patches={"diffusion_model.fc2.weight": [1], "diffusion_model.plain.weight": [1]},
+                                     weight_wrapper_patches={"diffusion_model.fc1.weight": [1]})
+        self.assertEqual(lora.reserve_bytes(unet), 2 * lora.piece_bytes(64))
+        unet.weight_wrapper_patches, unet.patches = {}, {"diffusion_model.plain.weight": [1]}
+        self.assertEqual(lora.reserve_bytes(unet), 0)  # merged into a layer that is not quantized: nothing on the fly
+
+    def test_the_script_reserves_it_on_a_clone_of_the_unet(self):
+        from forge_h3 import integration
+        from forge_h3.native import lora
+
+        class Patcher:
+            def __init__(self, extra=0):
+                self.extra = extra
+                root = nn.Module()
+                root.fc1 = QuantLinear(8, 64)
+                self.model = types.SimpleNamespace(diffusion_model=root)
+                self.patches, self.weight_wrapper_patches = {}, {"diffusion_model.fc1.weight": [1]}
+
+            def clone(self):
+                return Patcher(self.extra)
+
+            def add_extra_preserved_memory_during_sampling(self, size):
+                self.extra += size
+
+        original = Patcher(5)
+        p = types.SimpleNamespace(sd_model=types.SimpleNamespace(forge_objects=types.SimpleNamespace(unet=original)))
+        integration._reserve_low_rank(p)
+        self.assertIsNot(p.sd_model.forge_objects.unet, original)
+        self.assertEqual((original.extra, p.sd_model.forge_objects.unet.extra), (5, 5 + 2 * lora.piece_bytes(64)))
+
+
 if __name__ == "__main__":
     unittest.main()

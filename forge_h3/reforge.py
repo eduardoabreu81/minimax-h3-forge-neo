@@ -8,7 +8,7 @@ Ref2VA, MiniMax-H3-Image from text. This module adds what its pipeline lacks for
   - the H3-Image LCM sampler and the H3-Image schedules;
   - MiniMax-H3-Image below 4 MP on a 4 MP canvas, and the Output scale;
   - the blank reference (the panel, reforge_ui.py);
-  - Wan2GP's pDMD LoRA in 2 to 4 steps, and other LoRAs in diffusers names;
+  - Wan2GP's pDMD LoRA in 2 to 4 steps, Lakonik's pi-H3 adapter in 2 or 4 steps, and other LoRAs in diffusers names;
   - Regenerate 2K Detail on reForge's Hires. fix;
   - decoding through the Steppe translator and a FLUX.2 VAE;
   - snapback after an edit.
@@ -39,7 +39,7 @@ from .contracts import (
     max_references,
 )
 from .models import inspect_model
-from .native import edit_noise, h3_image, lcm, pdmd, ph3, schedules, steppe
+from .native import edit_noise, h3_image, lcm, pdmd, ph3, pi_h3, schedules, steppe
 from .references import reference_size
 from .resize import area_resize_to, scaled_size
 
@@ -85,7 +85,8 @@ REQUIRED = {
     "modules_forge.comfy_recipes.model_patch": ("load_model_patch",),
     "modules_forge.comfy_recipes.hunyuan": ("latent_upscale_model_loader",),
     "comfy.ldm.minimax.vae": ("PH3ImageVAE",),
-    "comfy.ldm.minimax.model": ("Attention", "MLP", "FRAME_RESCALE"),
+    "comfy.ldm.minimax.model": ("Attention", "MLP", "FRAME_RESCALE", "MiniMaxH3Model"),
+    "comfy.model_patcher": ("ModelPatcher",),
     "comfy.sample": ("prepare_noise",),
     "comfy.k_diffusion.sampling": ("default_noise_sampler",),
     "comfy.samplers": ("SCHEDULER_HANDLERS", "SchedulerHandler", "SCHEDULER_NAMES", "KSAMPLER_NAMES", "SAMPLER_NAMES"),
@@ -146,7 +147,7 @@ class Still:
 
 
 # the still running now, or None: reForge runs one generation at a time
-_run = {"still": None, "p": None}
+_run = {"still": None, "p": None, "pi_h3": False}
 # the panel's Blank reference and video fields (reforge_video.settings) of the next generation, set by the script before
 # reForge generates
 _panel = {"blank": None, "video": None}
@@ -364,6 +365,12 @@ def _sample_sigmas(original):
     @functools.wraps(original)
     def sample_sigmas(p, family, unet, latent, steps, sampler, scheduler, denoise=1.0, hires=False, **kwargs):
         still = _run["still"]
+        if still is None and _run.get("pi_h3") and not hires:
+            # a video with the pi-H3 adapter: its own schedule (before_sampling)
+            partial = denoise is not None and 0.0 < denoise < 1.0
+            sigmas = pi_h3.sigmas(max(steps, round(steps / denoise)) if partial else steps)
+            p.extra_generation_params["H3 Sigmas"] = "pi-H3"
+            return sigmas[-(steps + 1):] if partial else sigmas
         if still is not None:
             partial = denoise is not None and 0.0 < denoise < 1.0 and not (hires and still.plan is not None)
             total = max(steps, round(steps / denoise)) if partial else steps
@@ -421,8 +428,10 @@ def overlap_wrapper(executor, *args, **kwargs):
 def before_sampling(p) -> None:
     """Before reForge samples (process_before_every_sampling); it keeps this unet for the hires pass too."""
     still = _run["still"]
+    _run["pi_h3"] = False
     if still is None:
-        return reforge_video.before_sampling(p)
+        reforge_video.before_sampling(p)
+        return use_pi_h3(p)
     unet = p.sd_model.forge_objects.unet
     still.pdmd = pdmd_strength(unet) if still.variant in STILL_VARIANTS else 0.0
     if still.variant == PH3_IMAGE:
@@ -444,6 +453,45 @@ def before_sampling(p) -> None:
                 unet = unet.clone()
                 unet.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.DIFFUSION_MODEL, "h3_pdmd", overlap_wrapper)
     p.sd_model.forge_objects.unet = unet
+
+
+def use_pi_h3(p) -> None:
+    """A video with Lakonik's pi-H3 adapter (native/pi_h3.py): both flow shifts at 12 / 3 (ComfyUI's MiniMaxH3SigmaShift
+    in its workflows) and its own schedule, whatever the Schedule type, Shift and Audio shift."""
+    unet = p.sd_model.forge_objects.unet
+    strength = pi_h3.strength(unet)
+    if strength <= 0.0:
+        return
+    from modules_forge import native_pipeline
+    p.sd_model.forge_objects.unet = native_pipeline.recipe("shift_av")(unet, pi_h3.SHIFT_VIDEO, pi_h3.SHIFT_AUDIO)
+    _run["pi_h3"] = True
+    p.extra_generation_params[pi_h3.INFOTEXT] = f"flow shift {pi_h3.SHIFT_VIDEO:g} / {pi_h3.SHIFT_AUDIO:g}"
+    advice = []
+    if int(getattr(p, "steps", 0) or 0) not in pi_h3.STEPS:
+        advice.append("2 or 4 steps")
+    if strength != 1.0:
+        advice.append("weight 1")
+    if str(getattr(p, "sampler_name", "Euler")).lower() != "euler":
+        advice.append("the Euler sampler")
+    if getattr(p, "cfg_scale", 1.0) != 1.0:
+        advice.append("CFG 1")
+    note = f"; it is made for {', '.join(advice)}" if advice else ""
+    print(f"{TAG} pi-H3 adapter: {p.steps} steps on its own schedule, flow shift {pi_h3.SHIFT_VIDEO:g} for the video and "
+          f"{pi_h3.SHIFT_AUDIO:g} for the audio (Schedule type, Shift and Audio shift are not used){note}")
+
+
+def _is_h3_dit(diffusion_model) -> bool:
+    import comfy.ldm.minimax.model as dit
+    return isinstance(diffusion_model, dit.MiniMaxH3Model)
+
+
+def wrap_add_patches() -> None:
+    """ComfyUI's ModelPatcher.add_patches with a pi-H3 adapter's whole weights checked against the loaded H3 (pi_h3.py);
+    anything else passes untouched."""
+    import comfy.model_patcher
+    patcher = comfy.model_patcher.ModelPatcher
+    if not getattr(patcher.add_patches, "_forge_h3_pi_h3", False):
+        patcher.add_patches = pi_h3.wrap_add_patches(patcher.add_patches, _is_h3_dit)
 
 
 # --- Regenerate 2K Detail --------------------------------------------------------------------------------------------
@@ -1043,11 +1091,13 @@ def apply() -> None:
             (role_loader, "automatic_text_encoder_option", _automatic_text_encoder_option),
             (role_loader, "text_encoder_option", _text_encoder_option), (role_loader, "vae_file", _vae_file),
             (role_loader, "load_vae", _load_vae), (comfy.lora, "model_lora_keys_unet", _lora_keys),
+            (comfy.lora, "load_lora", pi_h3.wrap_load_lora),
             (comfy.sample, "prepare_noise", _prepare_noise), (comfy.k_diffusion.sampling, "default_noise_sampler", _noise_sampler),
             (comfy.utils, "load_torch_file", reforge_files.load_torch_file), (model_index, "detect", reforge_files.detect_file),
             (model_index, "index", reforge_files.index), (role_loader, "rejection", reforge_files.rejection)):
         wrap(module, name, wrapper)
+    wrap_add_patches()
     reforge_files.list_new(FAMILIES)
-    print(f"{TAG} reForge: edits with reference pictures, P-H3-Image, the H3-Image LCM sampler and schedules, pDMD and "
+    print(f"{TAG} reForge: edits with reference pictures, P-H3-Image, the H3-Image LCM sampler and schedules, pDMD, pi-H3 and "
           "Regenerate 2K Detail; video with a guide, a control video, a soundtrack and an audio shift; Wan2GP's files")
 

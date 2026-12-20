@@ -1178,17 +1178,18 @@ class PanelTests(unittest.TestCase):
                 native = (1, 1, "Euler", "Simple", 1)
                 enter = fn("H3I", "Video", [H3_TE + ".safetensors", image_vae.name], {"active": False}, *native, "h3i")
                 self.assertIn("MiniMax-H3-Image", enter[6])
-                # the last two outputs: Output, then the Blank reference accordion (MiniMax-H3-Image only)
-                self.assertEqual((enter[-2]["value"], enter[-2]["interactive"]), ("Still image", False))
-                self.assertTrue(enter[-1]["visible"])
+                # the last three outputs: Output, the Blank reference accordion (MiniMax-H3-Image only), Better sound
+                self.assertEqual((enter[-3]["value"], enter[-3]["interactive"]), ("Still image", False))
+                self.assertTrue(enter[-2]["visible"])
+                self.assertFalse(enter[-1]["visible"])
                 self.assertEqual([enter[i]["value"] for i in (11, 12, 13)], ["H3-Image LCM", "Simple", 1.0])
                 self.assertIn("MiniMax-H3-Image makes still images", enter[5])
                 self.assertFalse(enter[1]["visible"] or enter[2]["visible"] or enter[4]["visible"])
                 # back to H3 with its files: the h3 preset's settings and Output free again, no Blank reference
                 back = fn("H3", "Still image", [p.name for p in h3_files], enter[7], *native, "h3i")
                 self.assertEqual([back[i]["value"] for i in (11, 12, 13)], ["Res Multistep", "Simple", 1.0])
-                self.assertEqual(back[-2], {"__type__": "update", "interactive": True})
-                self.assertFalse(back[-1]["visible"])
+                self.assertEqual(back[-3], {"__type__": "update", "interactive": True})
+                self.assertFalse(back[-2]["visible"])
 
 
 if __name__ == "__main__":

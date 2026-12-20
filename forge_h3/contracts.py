@@ -4,6 +4,8 @@ import math
 from dataclasses import dataclass
 
 FPS = 24
+# the infotext entry of the panel's Better sound box when it ran (native/better_sound.py)
+BETTER_SOUND_INFOTEXT = "H3 Better sound"
 SAMPLE_RATE = 32000
 MIN_FRAMES = 5
 MAX_FRAMES = 362

@@ -16,6 +16,9 @@ uses (Wan2GP's pDMD, pdmd.py). This adds them for an H3 DiT, the way Forge's own
 Forge merges these as it merges any patch (offset and transform included), and lora.low_rank keeps the quantized
 matmul for them on the fly. load_lora_for_models also marks the adapters of a pDMD file (pdmd.mark).
 
+A pi-H3 adapter also replaces some weights whole (pi_h3.py): the key map points their diffusers names at H3's weights
+too, and load_lora takes them as set weights.
+
 Both hooks hand anything that is not an H3 DiT to Forge untouched. Forge's sd_forge_lora imports them by name, so
 install() replaces them in backend.patcher.lora (for a later import) and in its networks module (once imported); it is
 called when the extension loads and again before each H3 generation's LoRAs are loaded.
@@ -25,7 +28,7 @@ import functools
 import logging
 import sys
 
-from . import pdmd
+from . import pdmd, pi_h3
 from .lora import SWAP_HALVES
 
 logger = logging.getLogger("forge_h3")
@@ -78,6 +81,8 @@ def diffusers_key_map(diffusion_model, prefix: str = PREFIX, attention=None, mlp
             continue
         for lora_prefix in LORA_PREFIXES:
             key_map.update({lora_prefix + key: target for key, target in targets.items()})
+    # the weights a pi-H3 adapter replaces whole
+    key_map.update(pi_h3.key_map(diffusion_model, prefix))
     return key_map
 
 
@@ -120,7 +125,7 @@ def _replace(module, name, hook) -> None:
 
 
 def install() -> None:
-    """Hooks Forge's LoRA key map and loader (idempotent)."""
+    """Hooks Forge's LoRA key map and loaders (idempotent)."""
     try:
         from backend.patcher import lora as forge_lora
     except ImportError:
@@ -128,9 +133,12 @@ def install() -> None:
     try:
         if forge_lora is not None:
             _replace(forge_lora, "model_lora_keys_unet", _hook_key_map)
+            _replace(forge_lora, "load_lora", pi_h3.wrap_load_lora)
     except Exception as e:
         logger.warning(f"[MiniMax H3] could not add the diffusers LoRA names: {e}")
     networks = sys.modules.get("networks")
     if networks is not None and hasattr(networks, "load_lora_for_models"):
         _replace(networks, "model_lora_keys_unet", _hook_key_map)
         _replace(networks, "load_lora_for_models", _hook_loader)
+        if hasattr(networks, "load_lora"):
+            _replace(networks, "load_lora", pi_h3.wrap_load_lora)

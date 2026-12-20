@@ -55,7 +55,7 @@ from forge_h3 import (  # noqa: E402
     reforge_files,
     reforge_video,
 )
-from forge_h3.native import h3_image, lcm, pdmd, ph3, schedules  # noqa: E402
+from forge_h3.native import h3_image, lcm, pdmd, ph3, pi_h3, schedules  # noqa: E402
 
 ok = True
 
@@ -509,6 +509,40 @@ for steps in (2, 4, 6):
     wanted = pdmd.sigmas(steps)[:-1] if steps != 6 else GRID[:-1]
     check(f"pDMD, {steps} steps: {'the LoRA' if steps != 6 else 'the model'}'s schedule", close(wanted), p.extra_generation_params["H3 pDMD"])
 check("the DiT's output layer is put back", "forward" not in dit.final_layer.__dict__)
+
+# Lakonik's pi-H3 adapter on the video model: its whole tensors as set weights, its schedule and its shifts
+video_unet = UNETS["MiniMaxH3"].clone()
+vdit, adapter = video_unet.model.diffusion_model, {}
+for i, block in enumerate(vdit.blocks):
+    adapter[f"transformer_blocks.{i}.adaln_proj.linear.weight"] = block.adaln_proj.linear.weight.detach() * 1.01
+final = vdit.final_layer
+for name, tensor in (("norm_out.linear.weight", final.adaln_proj.linear.weight), ("norm_out.linear.bias", final.adaln_proj.linear.bias),
+                     ("norm_out.norm.weight", final.norm.weight), ("proj_out.weight", final.video_out.weight),
+                     ("proj_out.bias", final.video_out.bias), ("audio_proj_out.weight", final.audio_out.weight),
+                     ("audio_proj_out.bias", final.audio_out.bias)):
+    adapter[name] = tensor.detach() * 1.01
+adapter.update(rank1("transformer_blocks.0.attn.to_out.0", vdit.blocks[0].attn.out_proj.weight.shape[0], vdit.blocks[0].attn.out_proj.weight.shape[1]))
+video_keys = comfy.lora.model_lora_keys_unet(video_unet.model, {})
+patches = comfy.lora.load_lora(dict(adapter), video_keys)
+sets = [k for k, v in patches.items() if isinstance(v, tuple) and v[0] == "set"]
+check("pi-H3: its whole tensors become set weights", len(sets) == len(vdit.blocks) + 7 and "diffusion_model.blocks.0.attn.out_proj.weight" in patches, str(len(sets)))
+video_unet.add_patches(patches, 1.0)
+check("... found among the patches", pi_h3.strength(video_unet) == 1.0 and pi_h3.strength(UNETS["MiniMaxH3"]) == 0.0)
+p = clip_request()
+p.steps, p.sd_model.forge_objects.unet = 4, video_unet
+generate(p, fields())
+check("pi-H3, 4 steps: its own schedule", close(pi_h3.sigmas(4)[:-1]), str([c.sigma for c in calls]))
+check("... on shifts 12 / 3", (calls[0].options["minimax_h3_sigma_shift_video"], calls[0].options["minimax_h3_sigma_shift_audio"]) == (12.0, 3.0)
+      and p.extra_generation_params[pi_h3.INFOTEXT] == "flow shift 12 / 3", str(calls[0].options))
+misfit = {"diffusion_model.blocks.0.adaln_proj.linear.weight": ("set", (torch.zeros(3, 3),))}
+before = dict(UNETS["MiniMaxH3"].clone().patches)
+refusing = UNETS["MiniMaxH3"].clone()
+with contextlib.redirect_stdout(io.StringIO()):
+    refusing.add_patches(misfit, 1.0)
+check("a pi-H3 weight of another shape adds nothing", refusing.patches == before)
+p = clip_request()
+generate(p, fields())
+check("without it, reForge's own schedule again", not reforge._run["pi_h3"] and pi_h3.INFOTEXT not in p.extra_generation_params)
 # a step over whole intervals weighs the heads as ComfyUI does
 x, t_emb = torch.randn(20, 64), torch.randn(1, SIZES["time_embed_dim"])
 sigmas = torch.tensor([GRID[0], GRID[2], GRID[5], 0.0])

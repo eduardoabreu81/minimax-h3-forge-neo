@@ -290,8 +290,12 @@ def wrap_add_patches(original, is_h3):
     def add_patches(self, patches, *args, **kwargs):
         diffusion_model = getattr(getattr(self, "model", None), "diffusion_model", None)
         if isinstance(patches, dict) and patches and is_h3(diffusion_model):
+            # a pi-H3 adapter's whole weights first: they replace the adaLN, so they are never converted (pi_h3.py)
+            from . import pi_h3
+            checked = pi_h3.check_patches(diffusion_model, patches, kwargs.get("filename"))
+            patches = {} if checked is None else checked
             try:
-                patches = adapt(diffusion_model, patches, kwargs.get("filename"))
+                patches = adapt(diffusion_model, patches, kwargs.get("filename")) if patches else patches
             except Exception as e:
                 print(f"[MiniMax H3] the adaLN LoRA conversion failed, the LoRA loads as it is: {e}")
         return original(self, patches, *args, **kwargs)

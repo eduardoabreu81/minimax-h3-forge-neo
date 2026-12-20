@@ -199,26 +199,10 @@ class MiniMaxH3Model(nn.Module):
             else:
                 context = context[:, with_len:]
                 refs, spans = [], []
-        text_len = context.shape[1]
-        # as ComfyUI's model_base.MiniMaxH3.extra_conds: the keyframe and reference latents ride as condition rows,
-        # never denoised, keyframes first
-        payload = {"audio_scale": generation.audio_scale, "seed": generation.seed,
-                   "layout": self._layout(text_len, shapes, generation.keyframes, refs)}
-        if generation.keyframes:
-            payload["keyframes"] = generation.keyframes
-            payload["cond_video_latents"] = [kf["latent"] for kf in generation.keyframes if "latent" in kf]
-            payload["cond_audio_latents"] = [kf["audio_latent"] for kf in generation.keyframes if "audio_latent" in kf]
-        if refs:
-            payload["refs"] = refs
-            payload["cond_video_latents"] = (payload.get("cond_video_latents", [])
-                                             + [r["latent"] for r in refs if "latent" in r])
-            payload["cond_audio_latents"] = (payload.get("cond_audio_latents", [])
-                                             + [r["audio_latent"] for r in refs if r.get("audio_latent") is not None])
+        payload = self.condition_payload(context.shape[1], shapes, generation.keyframes, refs, spans, generation.seed,
+                                         generation.audio_scale)
         if generation.controls:
             payload["controls"] = generation.controls
-        tags = text_token_tags(text_len, spans)
-        if tags is not None:
-            payload["text_token_tags"] = tags
         options = {**transformer_options, "sample_sigmas": transformer_options.get("sampling_sigmas")}
         if generation.sparse is not None:
             options["minimax_h3_sparse"] = generation.sparse
@@ -232,6 +216,25 @@ class MiniMaxH3Model(nn.Module):
                                             {**options, "minimax_h3_item": i}, minimax_payload=payload)
                 outputs.append(shapes.pack(v, a))
         return torch.cat(outputs)
+
+    def condition_payload(self, text_len, shapes, keyframes, refs, spans, seed, audio_scale) -> dict:
+        """As ComfyUI's model_base.MiniMaxH3.extra_conds: the packed layout, and the keyframe and reference latents as
+        condition rows, never denoised, keyframes first; the prompt's vision spans as token tags."""
+        payload = {"audio_scale": audio_scale, "seed": seed, "layout": self._layout(text_len, shapes, keyframes, refs)}
+        if keyframes:
+            payload["keyframes"] = keyframes
+            payload["cond_video_latents"] = [kf["latent"] for kf in keyframes if "latent" in kf]
+            payload["cond_audio_latents"] = [kf["audio_latent"] for kf in keyframes if "audio_latent" in kf]
+        if refs:
+            payload["refs"] = refs
+            payload["cond_video_latents"] = (payload.get("cond_video_latents", [])
+                                             + [r["latent"] for r in refs if "latent" in r])
+            payload["cond_audio_latents"] = (payload.get("cond_audio_latents", [])
+                                             + [r["audio_latent"] for r in refs if r.get("audio_latent") is not None])
+        tags = text_token_tags(text_len, spans)
+        if tags is not None:
+            payload["text_token_tags"] = tags
+        return payload
 
     def _layout(self, text_len, shapes, keyframes=(), refs=()):
         # one layout per text length (prompt and negative prompt differ), rebuilt when the shapes, keyframes or

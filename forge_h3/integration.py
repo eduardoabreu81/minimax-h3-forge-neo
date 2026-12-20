@@ -35,6 +35,8 @@ API_DEFAULT_DISTILLED_CFG = 3.5
 PANEL_BLANK = slice(25, 28)
 # then its Last frame and the frame instruction box
 PANEL_FRAMES = slice(28, 30)
+# then the Better sound box (native/better_sound.py)
+PANEL_BETTER_SOUND = 30
 # img2img Resize mode "Just resize (latent upscale)": it would interpolate the placeholder latent
 LATENT_UPSCALE = 3
 
@@ -205,6 +207,11 @@ def panel_frames(values) -> dict:
     return {"last_frame": last_frame, "frame_instruction": bool(instruction)}
 
 
+def panel_better_sound(values) -> bool:
+    """The panel's Better sound box, from all the script's arguments; off for an API call that does not send it."""
+    return len(values) > PANEL_BETTER_SOUND and bool(values[PANEL_BETTER_SOUND])
+
+
 def control_model_path(value):
     """A Fun ControlNet chosen by file name (the panel's list) or given as a path (an API call)."""
     if not value:
@@ -320,9 +327,10 @@ def collect_control(settings, width, height, frames, ffmpeg=""):
 
 def before_process(p, output, include_audio, audio_shift=AUDIO_SHIFT, ref_audios=(), ref_videos=(), keep_soundtrack=True,
                    guide=None, ref_media=(), control=None, control2=None, soundtrack=GENERATED_SOUNDTRACK, upscale=None,
-                   last_frame=None, frame_instruction=False):
+                   last_frame=None, frame_instruction=False, better_sound=False):
     """Before Forge loads the model: check the request and turn Frames into a single H3 generation."""
     p.h3_request = None
+    p.h3_better_sound = bool(better_sound)
     set_pending_error(None)
     try:
         _before_process(p, output, include_audio, audio_shift, ref_audios, ref_videos, keep_soundtrack, guide, ref_media,
@@ -335,9 +343,10 @@ def before_process(p, output, include_audio, audio_shift=AUDIO_SHIFT, ref_audios
 def script_before_process(p, output, include_audio, audio_shift=AUDIO_SHIFT, *media):
     """before_process as Forge's script runner calls it: a rejected request prints one line instead of the traceback
     Forge logs for any exception; the error stays pending and stops the generation when the model is first called."""
+    values = (output, include_audio, audio_shift, *media)
     try:
-        before_process(p, output, include_audio, audio_shift, **panel_media(media),
-                       **panel_frames((output, include_audio, audio_shift, *media)))
+        before_process(p, output, include_audio, audio_shift, **panel_media(media), **panel_frames(values),
+                       better_sound=panel_better_sound(values))
     except H3Error as error:
         print(f"[MiniMax H3] {error}")
 
@@ -744,7 +753,10 @@ def before_sampling(p, noise):
         _reserve_still(p)
     else:
         _reserve_references(p)
+        _reserve_low_rank(p)
     _use_pdmd(p, request)
+    _use_pi_h3(p, request)
+    _use_better_sound(p, request)
     _note_pdd(p)
     # Forge made p.rng for an image latent; the samplers that add noise on the way (ancestral, SDE, res_multistep)
     # draw from it too, so it has to give the packed shape
@@ -802,6 +814,71 @@ def _use_pdmd(p, request):
     note = f"; it is made for {', '.join(advice)}" if advice else ""
     print(f"[MiniMax H3] pDMD LoRA: {label} samples {steps} steps on the LoRA's schedule, flow shift {pdmd.SHIFT:g} "
           f"(Schedule type is not used){note}")
+
+
+PI_H3_SAMPLERS = ("Euler",)
+
+
+def _use_pi_h3(p, request):
+    """Lakonik's pi-H3 adapter (native/pi_h3.py): its own schedule in 2 or 4 steps, whatever the Schedule type, and
+    both flow shifts at 12 / 3, whatever the Shift slider and the Audio shift. Known only now: Forge loads the LoRAs
+    after the scripts' process()."""
+    from .native import pi_h3
+    engine = p.sd_model
+    if request.variant in STILL_VARIANTS:
+        return
+    strength = pi_h3.strength(engine.forge_objects.unet)
+    if strength <= 0.0:
+        return
+    engine.set_flow_shifts(pi_h3.SHIFT_VIDEO, pi_h3.SHIFT_AUDIO)
+    p.sampler_noise_scheduler_override = pi_h3.sigmas
+    steps = int(getattr(p, "steps", 0) or 0)
+    p.extra_generation_params[pi_h3.INFOTEXT] = f"flow shift {pi_h3.SHIFT_VIDEO:g} / {pi_h3.SHIFT_AUDIO:g}"
+    p.extra_generation_params["H3 Sigmas"] = "pi-H3"
+    advice = []
+    if steps not in pi_h3.STEPS:
+        advice.append("2 or 4 steps (the adapter's own count)")
+    if strength != 1.0:
+        advice.append("weight 1")
+    if getattr(p, "sampler_name", "Euler") not in PI_H3_SAMPLERS:
+        advice.append("the Euler sampler")
+    if getattr(p, "cfg_scale", 1.0) != 1.0:
+        advice.append("CFG 1")
+    note = f"; it is made for {', '.join(advice)}" if advice else ""
+    print(f"[MiniMax H3] pi-H3 adapter: {steps} steps on its own schedule, flow shift {pi_h3.SHIFT_VIDEO:g} for the "
+          f"video and {pi_h3.SHIFT_AUDIO:g} for the audio (Schedule type, Shift and Audio shift are not used){note}")
+
+
+def _has_loras(unet) -> bool:
+    return bool(getattr(unet, "patches", None)) or any((getattr(unet, "weight_wrapper_patches", None) or {}).values())
+
+
+def _use_better_sound(p, request):
+    """The panel's Better sound box (native/better_sound.py): the engine redoes the clip's audio without the LoRAs when
+    there is audio to redo and something to leave out."""
+    from .native import better_sound
+    engine = p.sd_model
+    engine.better_sound = False
+    if not getattr(p, "h3_better_sound", False):
+        return
+    reason = None
+    if request.variant in STILL_VARIANTS or request.frames == 1:
+        reason = "a still image has no sound"
+    elif not request.include_audio:
+        reason = "Include generated audio is off"
+    elif getattr(p, "h3_soundtrack", None) is not None:
+        reason = "the video keeps a source's own sound"
+    elif getattr(p, "h3_fast", False):
+        reason = "FastH3 is distilled itself, there is no normal H3 to redo the sound with"
+    elif not _has_loras(engine.forge_objects.unet):
+        reason = "no LoRA is applied, so the sound already comes from the normal H3"
+    if reason:
+        print(f"[MiniMax H3] Better sound is not used: {reason}")
+        return
+    engine.better_sound = True
+    p.extra_generation_params[better_sound.INFOTEXT] = "on"
+    print(f"[MiniMax H3] Better sound: after decoding, H3 redoes the audio without the LoRAs in {better_sound.STEPS} "
+          "small steps, watching the clip")
 
 
 def _keep_draft(p):
@@ -906,6 +983,20 @@ def _reserve_references(p):
     unet = engine.forge_objects.unet.clone()
     batch = 2 if getattr(shared, "batch_cond_uncond", True) else 1
     unet.add_extra_preserved_memory_during_sampling(int(unet.model.memory_required([batch, 1, elements])))
+    engine.forge_objects.unet = unet
+
+
+def _reserve_low_rank(p):
+    """LoRAs on H3's quantized layers run on the fly as a low-rank term beside the quantized matmul (native/lora.py),
+    whose update Forge does not count: a turbo LoRA's on mlp.fc1 ran a 48 GB card out of memory at 1344x768, 124 frames.
+    The update goes in pieces of a fixed size, which is reserved here with Forge's own estimate."""
+    from .native import lora
+    engine = p.sd_model
+    reserved = lora.reserve_bytes(engine.forge_objects.unet)
+    if not reserved:
+        return
+    unet = engine.forge_objects.unet.clone()
+    unet.add_extra_preserved_memory_during_sampling(reserved)
     engine.forge_objects.unet = unet
 
 

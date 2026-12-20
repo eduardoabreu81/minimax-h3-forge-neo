@@ -113,7 +113,13 @@ class GradioSmoke(unittest.TestCase):
             self.assertEqual(integration.PANEL_BLANK.start, 3 + 22)
             self.assertEqual((panel.blank.value, panel.blank_from.value, panel.blank_to.value), (False, 33, 100))
             self.assertFalse(panel.blank_accordion.visible)
-            (box, ticked), (start, start_value), (end, end_value) = panel.infotext_fields
+            (box, ticked), (start, start_value), (end, end_value), (sound, sound_value) = panel.infotext_fields
+            # Better sound: the script's last argument, pasted back only when it ran
+            self.assertEqual(panel.inputs[integration.PANEL_BETTER_SOUND], panel.better_sound)
+            self.assertEqual(len(panel.inputs), integration.PANEL_BETTER_SOUND + 1)
+            self.assertIs(sound, panel.better_sound)
+            self.assertFalse(panel.better_sound.value)
+            self.assertEqual((sound_value({"H3 Better sound": "on"}), sound_value({})), (True, None))
             self.assertEqual((box, start, end), (panel.blank, panel.blank_from, panel.blank_to))
             pasted = {"H3 Blank reference": "0-50%"}
             self.assertEqual((ticked(pasted), start_value(pasted), end_value(pasted)), (True, 0.0, 50.0))

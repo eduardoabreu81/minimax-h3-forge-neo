@@ -646,8 +646,10 @@ class PanelTests(unittest.TestCase):
                 native = (1, 1, "Euler", "Simple", 1)
                 enter = fn("H3", "Video", [p.name for p in ph3_files], {"active": False}, *native, "ph3")
                 self.assertIn("P-H3-Image", enter[6])
-                # the last two outputs: Output, then the Blank reference accordion (MiniMax-H3-Image only, hidden here)
-                self.assertEqual((enter[-2]["value"], enter[-2]["interactive"]), ("Still image", False))
+                # the last three outputs: Output, the Blank reference accordion (MiniMax-H3-Image only, hidden here) and
+                # Better sound (video only)
+                self.assertEqual((enter[-3]["value"], enter[-3]["interactive"]), ("Still image", False))
+                self.assertFalse(enter[-2]["visible"])
                 self.assertFalse(enter[-1]["visible"])
                 self.assertEqual([enter[i]["value"] for i in (11, 12, 13)], ["Euler", "Simple", 1.0])
                 self.assertIn("P-H3-Image makes still images", enter[5])
@@ -656,16 +658,16 @@ class PanelTests(unittest.TestCase):
                 # the same checkpoint with H3's files: the h3 preset's settings, and Output free again
                 back = fn("H3", "Still image", [p.name for p in h3_files], enter[7], *native, "ph3")
                 self.assertEqual([back[i]["value"] for i in (11, 12, 13)], ["Res Multistep", "Simple", 1.0])
-                self.assertEqual(back[-2], {"__type__": "update", "interactive": True})
+                self.assertEqual(back[-3], {"__type__": "update", "interactive": True})
                 self.assertIn("single frame", back[5])
                 # nothing changes while the files stay the same
                 again = fn("H3", "Still image", [p.name for p in h3_files], back[7], *native, "ph3")
                 self.assertNotIn("value", again[11])
-                self.assertEqual(again[-2], {"__type__": "update"})
+                self.assertEqual(again[-3], {"__type__": "update"})
                 # mixed files: the message, and the last variant is kept
                 mixed = fn("H3", "Still image", [p.name for p in ph3_files + h3_files[2:]], enter[7], *native, "ph3")
                 self.assertIn("mixed", mixed[5])
-                self.assertEqual(mixed[-2]["value"], "Still image")
+                self.assertEqual(mixed[-3]["value"], "Still image")
 
 
 if __name__ == "__main__":

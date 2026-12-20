@@ -8,6 +8,7 @@ import gradio as gr
 
 from . import blank_reference, frame_line
 from .contracts import (
+    BETTER_SOUND_INFOTEXT,
     DEFAULT_FRAMES,
     FPS,
     H3,
@@ -122,6 +123,12 @@ class Panel(MediaFields):
             self.mode = gr.Markdown("", elem_id=f"{self.tab}_h3_mode")
             self.output = gr.Radio(["Video", "Still image"], value="Video", label="Output", elem_id=f"{self.tab}_h3_output")
             self.audio = gr.Checkbox(value=True, label="Include generated audio", elem_id=f"{self.tab}_h3_audio")
+            self.better_sound = gr.Checkbox(value=False, label="Better sound with speed LoRAs",
+                                            info="A speed LoRA or the pi-H3 adapter can make the sound metallic. With "
+                                                 "this on, H3 redoes the sound without the LoRAs after the clip is made, "
+                                                 "while it watches the clip, so the words stay on the lips. The picture "
+                                                 "does not change; it takes a little longer.",
+                                            elem_id=f"{self.tab}_h3_better_sound")
             self.sound_fields()
             if is_img2img:
                 gr.Markdown("With an FL2VA checkpoint the input image is the **first frame**; for a **last frame** too, use "
@@ -196,11 +203,11 @@ class Panel(MediaFields):
 
     @property
     def inputs(self):
-        # the order integration.panel_media unpacks, then the Blank reference (integration.PANEL_BLANK) and the last
-        # frame (integration.PANEL_FRAMES)
+        # the order integration.panel_media unpacks, then the Blank reference (integration.PANEL_BLANK), the last
+        # frame (integration.PANEL_FRAMES) and Better sound (integration.PANEL_BETTER_SOUND)
         return [self.output, self.audio, self.audio_shift, self.ref_media, self.keep_soundtrack, *self.media_inputs,
                 self.soundtrack, self.upscaler, self.upscale_by,
-                self.blank, self.blank_from, self.blank_to, self.last_frame, self.instruction]
+                self.blank, self.blank_from, self.blank_to, self.last_frame, self.instruction, self.better_sound]
 
     @property
     def frame_infotext_fields(self):
@@ -222,7 +229,12 @@ class Panel(MediaFields):
         def bound(d, index):
             pasted = state(d)
             return None if pasted is None or pasted[1] is None else (pasted[1].start, pasted[1].end)[index]
-        return [(self.blank, enabled), (self.blank_from, lambda d: bound(d, 0)), (self.blank_to, lambda d: bound(d, 1))]
+
+        def better_sound(d):
+            # recorded only when it ran; an infotext without it leaves the box as it is
+            return True if str(d.get(BETTER_SOUND_INFOTEXT, "")).lower() == "on" else None
+        return [(self.blank, enabled), (self.blank_from, lambda d: bound(d, 0)), (self.blank_to, lambda d: bound(d, 1)),
+                (self.better_sound, better_sound)]
 
     @property
     def needed(self):
@@ -271,7 +283,8 @@ class Panel(MediaFields):
         inputs = [checkpoint, self.output, modules, self.saved] + native + preset_input
         outputs = ([self.accordion, self.audio, self.audio_shift, self.soundtrack, duration, self.status, self.summary,
                     self.saved, self.reference_media] + native + preset_input
-                   + [component for pair in hidden for component in pair] + [self.output, self.blank_accordion])
+                   + [component for pair in hidden for component in pair] + [self.output, self.blank_accordion,
+                                                                               self.better_sound])
 
         def update(value, output, module_values, saved, *values):
             preset_value = values[-1] if preset is not None else None
@@ -367,7 +380,8 @@ class Panel(MediaFields):
                     gr.update(visible=active and ref2va)] + updates + (
                                   [gr.update()] if preset is not None else []) + hidden_updates(
                                   hidden_names, active, leaving, DETAIL_ACCORDIONS if still_only else ()) + [
-                                  output_update, gr.update(visible=active and current == H3_IMAGE)]
+                                  output_update, gr.update(visible=active and current == H3_IMAGE),
+                                  gr.update(visible=active and output == "Video" and not still_only)]
 
         switch, gallery = COMPONENTS.get(f"{self.tab}_h3_stitch"), COMPONENTS.get(STITCH_GALLERY.format(tab=self.tab))
         facts = [self.saved, self.output, native[0], switch if switch is not None else gr.State(False), self.pictures,
