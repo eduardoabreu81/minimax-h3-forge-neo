@@ -933,6 +933,7 @@ class H3ImageFlowTests(unittest.TestCase):
             integration.before_process(Txt2Img(), "Still image", True, ref_audios=("voice.wav",))
 
 
+@unittest.skipIf(torch is None, "needs torch and comfy-kitchen")
 class ScheduleTests(unittest.TestCase):
     """The H3-Image schedules (aoleg's same-seed tests, #8): each ends its last model evaluation at sigma 0.42."""
 

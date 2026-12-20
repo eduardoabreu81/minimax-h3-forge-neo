@@ -20,6 +20,7 @@ class _Config:
 
 
 @unittest.skipIf(torch is None, "needs torch")
+@unittest.skipUnless(forge_stubs.KITCHEN, "needs comfy-kitchen")
 class VideoBlockTests(unittest.TestCase):
     def setUp(self):
         # only the names text_encoder.py imports from Forge Neo's backend

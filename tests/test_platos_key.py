@@ -358,6 +358,7 @@ class FakeClip:
         return [[torch.zeros(len(self.encoder.segment or tokens[0]), 4)]]
 
 
+@unittest.skipUnless(forge_stubs.KITCHEN, "needs comfy-kitchen")
 class TextEngineTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.dict(sys.modules, forge_stubs.text_processing()))

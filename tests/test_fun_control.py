@@ -32,6 +32,7 @@ def shapes(blocks, hidden=5376, head_dim=128, ffn=14336, t_dim=8):
     return result
 
 
+@unittest.skipIf(torch is None, "needs torch and comfy-kitchen")
 class ConfigTests(unittest.TestCase):
     def test_union_2_0_takes_its_places_post_norm_and_curves_from_the_metadata(self):
         from forge_h3.native.fun_control import config_from, is_fun_control

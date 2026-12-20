@@ -4,7 +4,11 @@ Only the names the extension touches exist; anything else raises AttributeError,
 extension starts depending on more of Forge.
 """
 
+import importlib.util
 import types
+
+# the extension's kernels need Forge Neo's comfy-kitchen; a Python without it (the system one) skips what imports them
+KITCHEN = importlib.util.find_spec("comfy_kitchen") is not None
 
 
 def module(name, **attributes):

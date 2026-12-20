@@ -20,6 +20,7 @@ class _Config:
 
 
 @unittest.skipIf(torch is None, "needs torch")
+@unittest.skipUnless(forge_stubs.KITCHEN, "needs comfy-kitchen")
 class VisionSettingsTests(unittest.TestCase):
     def setUp(self):
         llama = forge_stubs.module("backend.nn.llm.llama", Llama2_=object, Qwen3VL=torch.nn.Module,

@@ -102,6 +102,7 @@ class GalleryTests(unittest.TestCase):
         self.assertFalse(GenerationRequest(width=64, height=64, frames=22).keyframes)
 
 
+@unittest.skipUnless(forge_stubs.KITCHEN, "needs comfy-kitchen")
 class TextEngineTests(unittest.TestCase):
     def setUp(self):
         modules = forge_stubs.text_processing()
