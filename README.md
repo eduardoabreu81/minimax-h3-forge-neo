@@ -8,7 +8,7 @@
 
 [![Forge Neo](https://img.shields.io/badge/Forge-Neo-blue)](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo)
 [![reForge](https://img.shields.io/badge/reForge-Gradio_6-blue)](https://github.com/Panchovix/stable-diffusion-webui-reForge)
-[![Version](https://img.shields.io/badge/Version-0.16.1-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
+[![Version](https://img.shields.io/badge/Version-0.17.0-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
 ![Status](https://img.shields.io/badge/Status-Work_in_progress-orange)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-green)](LICENSE)
 
@@ -48,20 +48,12 @@ Generate **videos with sound** with **[MiniMax H3](https://github.com/MiniMax-AI
 
 ## 🆕 What's New
 
-### v0.16.1 - Tabs Extension And The img2img Panel
+### v0.17.0 - pi-H3 In 4 Or 2 Steps And Better Sound
 
-- **Works with Tabs Extension again** - with MiniMax H3 and [Tabs Extension](https://github.com/Haoming02/sd-webui-tabs-extension) both enabled, Tabs Extension stopped with an error while setting up txt2img and img2img. It sets up normally now ([#17](https://github.com/eduardoabreu81/minimax-h3-forge-neo/issues/17)), thanks to [@AMGarkin](https://github.com/AMGarkin) for finding the cause and the fix
-- **The panel shows up in img2img on reForge** - on reForge (Gradio 6), choosing an H3 checkpoint before opening the img2img tab left the MiniMax H3 panel hidden there. It now appears as soon as the tab opens
-
-### v0.16.0 - reForge And A Clearer Panel
-
-- **Works on reForge** - on [reForge](https://github.com/Panchovix/stable-diffusion-webui-reForge) (Gradio 6), which runs MiniMax H3 itself, the extension adds what reForge lacks: editing with MiniMax-H3-Image, P-H3-Image, motion control and inpainting, a guide voice or video, pDMD, Regenerate 2K Detail and Wan2GP's files. See [reForge](#-reforge)
-- **Edits with the seed that made the picture** - editing a picture with the same seed that generated it came out with harsh contrast and burned colours, with both image models. Any seed now gives a clean edit. **An edit made with an older version and repeated with the same settings comes out different**; pictures and videos from text stay exactly the same
-- **The panel says what you are about to make** - a line at the top, such as *Mode: First and last frame, 5.17 s*, follows the checkpoint, the pictures and the Frames slider
-- **Last frame field** - the last picture of the video has its own place in the MiniMax H3 panel, in txt2img and img2img. ImageStitch Integrated still works
-- **MiniMax's instruction line is added for you** - with a first or last frame, the model reads the line it was trained with before your prompt, which stays as you wrote it. A clip made with an older version comes out a little different with the line; a checkbox turns it off, and the infotext records it
-- **Progress inside each step** - long steps show how far they are, as *Step 3/20, block 24/50*, with no loss of speed
-- **No more out of memory on the second clip** - on a 48 GB card, a second first-and-last-frame clip in a row could stop with an out-of-memory error. The extension now keeps enough VRAM free for the pictures the text encoder reads, also with reference pictures and edits
+- **pi-H3 in 4 or 2 steps** - Lakonik's [pi-H3](https://huggingface.co/Lakonik/pi-H3) adapters load like a LoRA: add `<lora:pi_h3_1_5_4step_adapter:1>`, pick Euler and 4 steps, and the extension samples on the adapter's own schedule. It works from text, from a first frame and with Ref2VA reference pictures, with the pruned checkpoints, on Forge Neo and reForge
+- **Better sound** - a new box in the MiniMax H3 panel, off by default: with a speed LoRA or pi-H3, H3 redoes the sound without the LoRAs after the clip is made, while it watches the clip. The picture does not change
+- **Turbo LoRA settings** - the recommendation is now Euler, 8 steps, Shift 12: at 1344x768 Shift 6 left the picture blocky
+- **No more out-of-memory with a turbo LoRA on large clips** - LoRAs applied on the fly (Diffusion in Low Bits on Automatic (fp16 LoRA)) now keep their extra memory small and reserved; a turbo LoRA used to run a 48 GB card out of memory at 1344x768, 124 frames
 
 Full version history: [Changelog](https://github.com/eduardoabreu81/minimax-h3-forge-neo/wiki/Changelog) on the wiki.
 
