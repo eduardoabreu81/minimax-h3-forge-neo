@@ -266,6 +266,18 @@ class GradioSmoke(unittest.TestCase):
                 leave_wan = fn("Regular", "Video", [], enter_wan[7], 124, 1, "Euler", "Simple", 1, "wan")
                 self.assertEqual((leave_wan[9]["maximum"], leave_wan[9]["step"], leave_wan[9]["label"]), (241, 16, "Frames"))
                 self.assertEqual(leave_wan[9]["value"], 129)
+                # leaving H3 through another UI preset (issue #18): Forge's preset switch has already applied that
+                # preset's Batch Size, sampler, schedule and CFG, so only the Batch Count H3 hid comes back
+                enter_sd = fn("Community", "Video", [p.name for p in components], {"active": False}, 2, 3, "DPM++ 2M", "Automatic", 7, "sd")
+                self.assertEqual((enter_sd[10]["value"], enter_sd[10]["visible"]), (1, False))
+                to_wan = fn("Regular", "Video", [], enter_sd[7], 81, 1, "Euler", "Simple", 5, "wan")
+                self.assertEqual(to_wan[10]["value"], 3)
+                self.assertTrue(to_wan[10]["visible"])
+                for index in (9, 11, 12, 13):
+                    self.assertEqual(to_wan[index], {"__type__": "update"})
+                self.assertNotIn("native", to_wan[7])
+                self.assertNotIn("native_preset", to_wan[7])
+                self.assertFalse(to_wan[0]["visible"])
                 # the UI preset stays free: switching it is how the user leaves H3, and "h3" is a preset of its own
                 self.assertNotIn("interactive", enter_wan[14])
                 self.assertNotIn("interactive", leave_wan[14])

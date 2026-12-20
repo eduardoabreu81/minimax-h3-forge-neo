@@ -302,6 +302,7 @@ class Panel(MediaFields):
             entering = active and not saved.get("active")
             leaving = not active and saved.get("active")
             if entering:
+                saved["native_preset"] = preset_value
                 saved["native"] = [dict(config, value=value) for config, value in zip(defaults, values)]
                 if preset_value is not None:
                     # the UI Preset dropdown holds the preset's name with Forge Neo's preset registry, its arch before
@@ -351,8 +352,16 @@ class Panel(MediaFields):
                     updates[3] = gr.update(value=scheduler)
                     updates[4] = gr.update(value=cfg) if cfg is not None else gr.update()
             elif leaving:
-                updates = [gr.update(**config) for config in saved.get("native", [])]
-                saved.pop("native", None)
+                native_snapshot = saved.pop("native", None)
+                snapshot_preset = saved.pop("native_preset", preset_value)
+                if native_snapshot:
+                    if snapshot_preset == preset_value:
+                        updates = [gr.update(**config) for config in native_snapshot]
+                    else:
+                        # leaving through another UI preset: Forge's preset switch has already applied that preset's
+                        # Batch Size / Frames, sampler, schedule and CFG, and leaves Batch Count, which H3 hides at 1
+                        # (issue #18)
+                        updates[1] = gr.update(**native_snapshot[1])
             saved["active"] = active
             if current is None:
                 saved.pop("variant", None)
