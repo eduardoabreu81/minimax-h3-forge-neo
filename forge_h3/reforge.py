@@ -1034,18 +1034,6 @@ def wrap(module, name: str, wrapper) -> None:
         setattr(module, name, wrapper(getattr(module, name)))
 
 
-def mark_verified() -> None:
-    """The extension's script in reForge's list of verified third-party scripts, for every family: it acts on H3 only, so
-    reForge's "not verified with third-party scripts" notice need not name it."""
-    try:
-        from modules_forge import feature_gate
-    except Exception:  # noqa: BLE001
-        return
-    entries = tuple(getattr(feature_gate, "VERIFIED_THIRD_PARTY", None) or ())
-    if all(entry[0] != SCRIPT_TITLE.lower() for entry in entries):
-        feature_gate.VERIFIED_THIRD_PARTY = entries + ((SCRIPT_TITLE.lower(), "*"),)
-
-
 def register_recipe() -> None:
     from modules_forge import comfy_recipes, family_hints
 
@@ -1079,7 +1067,6 @@ def apply() -> None:
     import comfy.utils
     from modules_forge import model_index, native_pipeline, role_loader
 
-    mark_verified()
     register_sampler()
     register_schedules()
     register_recipe()
