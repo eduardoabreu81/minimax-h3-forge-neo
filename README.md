@@ -8,7 +8,7 @@
 
 [![Forge Neo](https://img.shields.io/badge/Forge-Neo-blue)](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo)
 [![reForge](https://img.shields.io/badge/reForge-Gradio_6-blue)](https://github.com/Panchovix/stable-diffusion-webui-reForge)
-[![Version](https://img.shields.io/badge/Version-0.17.2-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
+[![Version](https://img.shields.io/badge/Version-0.17.3-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
 ![Status](https://img.shields.io/badge/Status-Work_in_progress-orange)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-green)](LICENSE)
 
@@ -48,20 +48,9 @@ Generate **videos with sound** with **[MiniMax H3](https://github.com/MiniMax-AI
 
 ## 🆕 What's New
 
-### v0.17.2 - Switching Presets Away From H3
+### v0.17.3 - Loads After An Incomplete Update
 
-- **Switching away from MiniMax H3 keeps the new preset's settings** - picking another UI preset while an H3 checkpoint is selected now shows that preset's sampler, schedule, CFG and Batch Size, instead of the values you had before entering H3; Batch Count comes back as it was ([#18](https://github.com/eduardoabreu81/minimax-h3-forge-neo/issues/18), thanks to [@AMGarkin](https://github.com/AMGarkin))
-
-### v0.17.1 - Off reForge's Verified List
-
-- **Off reForge's list of verified scripts** - the extension no longer adds itself to it, so reForge decides which scripts it has verified. reForge's notice about scripts not verified with a model family may name this extension again
-
-### v0.17.0 - pi-H3 In 4 Or 2 Steps And Better Sound
-
-- **pi-H3 in 4 or 2 steps** - Lakonik's [pi-H3](https://huggingface.co/Lakonik/pi-H3) adapters load like a LoRA: add `<lora:pi_h3_1_5_4step_adapter:1>`, pick Euler and 4 steps, and the extension samples on the adapter's own schedule. It works from text, from a first frame and with Ref2VA reference pictures, with the pruned checkpoints, on Forge Neo and reForge
-- **Better sound** - a new box in the MiniMax H3 panel, off by default: with a speed LoRA or pi-H3, H3 redoes the sound without the LoRAs after the clip is made, while it watches the clip. The picture does not change
-- **Turbo LoRA settings** - the recommendation is now Euler, 8 steps, Shift 12: at 1344x768 Shift 6 left the picture blocky
-- **No more out-of-memory with a turbo LoRA on large clips** - LoRAs applied on the fly (Diffusion in Low Bits on Automatic (fp16 LoRA)) now keep their extra memory small and reserved; a turbo LoRA used to run a 48 GB card out of memory at 1344x768, 124 frames
+- **The extension loads when comfy-kitchen's version cannot be read** - an update of comfy-kitchen that did not finish could stop the extension at startup with `'NoneType' object has no attribute 'split'`, and the MiniMax H3 panel was missing. Now it loads, and the console says so when the version could not be checked ([#19](https://github.com/eduardoabreu81/minimax-h3-forge-neo/issues/19), thanks to [@abzaloff](https://github.com/abzaloff))
 
 Full version history: [Changelog](https://github.com/eduardoabreu81/minimax-h3-forge-neo/wiki/Changelog) on the wiki.
 
