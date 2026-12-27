@@ -89,12 +89,18 @@ def check() -> list[str]:
         if missing:
             problems.append(f"comfy_kitchen has no {', '.join(missing)}")
 
-    try:
-        version = importlib.metadata.version("comfy-kitchen")
-        if _version_tuple(version) < MIN_COMFY_KITCHEN:
-            problems.append(f"comfy-kitchen {version} is older than {'.'.join(map(str, MIN_COMFY_KITCHEN))}")
-    except importlib.metadata.PackageNotFoundError:
+    # an interrupted pip upgrade can leave a dist-info folder without its METADATA, alone or beside the good one: its version
+    # reads as None, and importlib.metadata.version returns whichever comes first (#19)
+    installed = [d.metadata.get("Version") for d in importlib.metadata.distributions(name="comfy-kitchen")]
+    version = next((v for v in installed if v), None)
+    if not installed:
         problems.append("comfy-kitchen is not installed")
+    elif version is None:
+        # Forge Neo itself runs with it and the kernels were checked above, so say it and go on
+        print("[MiniMax H3] comfy-kitchen's version could not be read (an incomplete pip upgrade?), so it was not checked: "
+              f"H3 needs {'.'.join(map(str, MIN_COMFY_KITCHEN))} or newer.")
+    elif _version_tuple(version) < MIN_COMFY_KITCHEN:
+        problems.append(f"comfy-kitchen {version} is older than {'.'.join(map(str, MIN_COMFY_KITCHEN))}")
 
     return problems
 

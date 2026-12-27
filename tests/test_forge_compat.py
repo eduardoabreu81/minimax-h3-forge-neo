@@ -1,12 +1,19 @@
-"""Forge Neo before and after its Qwen-Image 2.1 update: the Qwen3-VL vision settings and the set_shift call."""
+"""Forge Neo before and after its Qwen-Image 2.1 update: the Qwen3-VL vision settings and the set_shift call; and the
+installed comfy-kitchen's version, with the folders an interrupted pip upgrade leaves (#19)."""
 
+import contextlib
 import importlib
+import io
 import sys
+import tempfile
 import unittest
 from dataclasses import dataclass
+from pathlib import Path
 from unittest.mock import patch
 
 import forge_stubs
+
+from forge_h3.native import compat
 
 try:
     import torch
@@ -43,6 +50,40 @@ class VisionSettingsTests(unittest.TestCase):
         self.qwen35.QWEN3VL_VISION_COMMON = dict(num_heads=16, patch_size=16)
         self.qwen35.QWEN3VL_VISION = {"qwen3vl_4b": dict(hidden_size=1024, depth=24), "qwen3vl_8b": dict(hidden_size=1152, depth=27)}
         self.assertEqual(self.module.vision_defaults(), dict(num_heads=16, patch_size=16, hidden_size=1152, depth=27))
+
+
+class KitchenVersionTests(unittest.TestCase):
+    def check(self, *versions):
+        """compat.check with these dist-info folders in this order on the path, None for one without METADATA: what it
+        reports about comfy-kitchen and what it prints."""
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        folders = []
+        for i, version in enumerate(versions):
+            info = root / str(i) / f"comfy_kitchen-{version or '0.2.43'}.dist-info"
+            info.mkdir(parents=True)
+            if version:
+                (info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: comfy-kitchen\nVersion: {version}\n")
+            folders.append(str(info.parent))
+        # without the site-packages, where a real comfy-kitchen may be installed
+        path = folders + [p for p in sys.path if Path(p).name not in ("site-packages", "dist-packages")]
+        output = io.StringIO()
+        with patch.object(sys, "path", path), contextlib.redirect_stdout(output):
+            problems = compat.check()
+        return [p for p in problems if p.startswith("comfy-kitchen")], output.getvalue()
+
+    def test_version_against_the_minimum(self):
+        self.assertEqual(self.check("0.2.45"), ([], ""))
+        self.assertEqual(self.check("0.2.36"), (["comfy-kitchen 0.2.36 is older than 0.2.37"], ""))
+        self.assertEqual(self.check(), (["comfy-kitchen is not installed"], ""))
+
+    def test_a_leftover_without_metadata_does_not_hide_the_installed_version(self):
+        self.assertEqual(self.check(None, "0.2.45"), ([], ""))
+        self.assertEqual(self.check(None, "0.2.36"), (["comfy-kitchen 0.2.36 is older than 0.2.37"], ""))
+
+    def test_an_unreadable_version_is_said_and_does_not_stop_the_extension(self):
+        problems, output = self.check(None)
+        self.assertEqual(problems, [])
+        self.assertIn("version could not be read", output)
 
 
 if __name__ == "__main__":
