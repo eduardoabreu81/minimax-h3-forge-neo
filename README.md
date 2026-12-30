@@ -8,7 +8,7 @@
 
 [![Forge Neo](https://img.shields.io/badge/Forge-Neo-blue)](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo)
 [![reForge](https://img.shields.io/badge/reForge-Gradio_6-blue)](https://github.com/Panchovix/stable-diffusion-webui-reForge)
-[![Version](https://img.shields.io/badge/Version-0.17.5-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
+[![Version](https://img.shields.io/badge/Version-0.18.0-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
 ![Status](https://img.shields.io/badge/Status-Work_in_progress-orange)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-green)](LICENSE)
 
@@ -48,9 +48,10 @@ Generate **videos with sound** with **[MiniMax H3](https://github.com/MiniMax-AI
 
 ## 🆕 What's New
 
-### v0.17.5 - Presets That Keep An H3 Checkpoint
+### v0.18.0 - Settings File On Or Off
 
-- **Quick switch from another model's preset** - when a UI preset of another model, such as SDXL, keeps an H3 checkpoint, going from it to a third preset right away could bring back the first one's sampler, schedule, CFG and Batch Size; now you get the settings of the preset you ended on
+- **Choose whether to keep the settings file** - on Forge Neo, the `.json` file next to each video can now be turned off in **Settings > MiniMax H3**. It stays on by default, and the settings are always saved inside the MP4 too
+- **The video always shows up** - when the `.json` file could not be written, the finished video did not appear in the result area; now it does, with a note below it
 
 Full version history: [Changelog](https://github.com/eduardoabreu81/minimax-h3-forge-neo/wiki/Changelog) on the wiki.
 
