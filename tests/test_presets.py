@@ -237,7 +237,9 @@ class RegistryHelperTests(PresetCase):
         self.assertFalse(shows("Gone", False, (81, 3, "Euler", "Simple", 1)))
 
     def test_entering_h3_when_the_dropdown_already_shows_another_preset(self):
-        entered = self.presets.entered_from_h3
+        def entered(*args):
+            return self.presets.entered_from_another(*args, lambda checkpoint: checkpoint == "h3.safetensors")
+
         # the values of one of H3's presets, a user's own included
         self.assertTrue(entered("Wan 2.2", False, (1, 3, "Res Multistep", "Simple", 1)))
         self.assertTrue(entered("Wan 2.2", True, (1, 3, "H3-Image LCM", "Simple", 1)))
@@ -245,6 +247,15 @@ class RegistryHelperTests(PresetCase):
         self.assertFalse(entered("Wan 2.2", False, (33, 1, "Res Multistep", "Simple", 1)))
         self.assertFalse(entered("MiniMax H3", False, (1, 3, "Res Multistep", "Simple", 1)))
         self.assertFalse(entered("Gone", False, (1, 3, "Res Multistep", "Simple", 1)))
+        # another model's preset counts when Forge keeps an H3 checkpoint for it
+        self.main_entry.ALL_PRESETS["Wan Fast"].t2i.batch_size = 81
+        on_screen = (81, 3, "Euler", "Simple", 1)
+        self.assertFalse(entered("Wan 2.2", False, on_screen))
+        self.opts.forge_preset_models = {"Wan Fast": {"checkpoint": "wan.safetensors"}}
+        self.assertFalse(entered("Wan 2.2", False, on_screen))
+        self.opts.forge_preset_models = {"Wan Fast": {"checkpoint": "h3.safetensors"}}
+        self.assertTrue(entered("Wan 2.2", False, on_screen))
+        self.assertFalse(entered("Wan Fast", False, on_screen))
 
     def test_the_values_of_a_preset_for_the_tab(self):
         turbo = self.main_entry.ALL_PRESETS["MiniMax H3 Turbo"]
@@ -295,7 +306,7 @@ class TablesHelperTests(PresetCase):
 
     def test_no_telling_what_a_preset_switch_put_on_screen(self):
         self.assertFalse(self.presets.shows_preset("h3", False, (1, 1, "Euler", "Beta", 1)))
-        self.assertFalse(self.presets.entered_from_h3("wan", False, (1, 1, "Euler", "Beta", 1)))
+        self.assertFalse(self.presets.entered_from_another("wan", False, (1, 1, "Euler", "Beta", 1), bool))
         self.assertIsNone(self.presets.preset_sampling("wan", False))
 
 

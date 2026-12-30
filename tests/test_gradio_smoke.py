@@ -352,7 +352,9 @@ class PresetSwitchTests(unittest.TestCase):
         forge.presets = types.ModuleType("modules_forge.presets")
         forge.presets.register_arch = lambda arch, preset: None
         modules = types.ModuleType("modules")
-        modules.shared = types.SimpleNamespace(opts=types.SimpleNamespace(forge_preset="MiniMax H3"))
+        # Forge stores a checkpoint per preset, so another model's can hold an H3 one
+        modules.shared = types.SimpleNamespace(opts=types.SimpleNamespace(forge_preset="MiniMax H3", forge_preset_models={
+            "SD": {"checkpoint": "h3"}, "Wan 2.2": {"checkpoint": "other"}}))
         patches = [patch.dict(sys.modules, {"modules": modules, "modules_forge": forge, "modules_forge.presets": forge.presets,
                                             "modules_forge.main_entry": forge.main_entry}),
                    patch.object(ui, "checkpoint_info", lambda value: types.SimpleNamespace(filename=value)),
@@ -413,6 +415,13 @@ class PresetSwitchTests(unittest.TestCase):
                     with self.subTest(entered=entered, on_screen=on_screen, output=output):
                         saved, _ = self.call("h3", {"active": False}, (1, 3, "Res Multistep", "Simple", 1), entered, output)
                         self.assert_wan(self.call("other", saved, on_screen, "Wan 2.2", output)[1])
+
+    def test_a_quick_switch_from_another_models_preset_that_keeps_an_h3_checkpoint(self):
+        # the snapshot has SD's values and Wan's name
+        for on_screen in (WAN, (124, 1, "Res Multistep", "Simple", 1)):
+            with self.subTest(on_screen=on_screen):
+                saved, _ = self.call("h3", {"active": False}, (1, 3, "DPM++ 2M", "Automatic", 7), "Wan 2.2")
+                self.assert_wan(self.call("other", saved, on_screen, "Wan 2.2")[1])
 
     def test_a_preset_forge_does_not_have_only_gets_back_what_h3_hides(self):
         saved, _ = self.call("h3", {"active": False}, (2, 3, "DPM++ 2M", "Automatic", 7), "SD", "Still image")

@@ -7,7 +7,7 @@
 Forge keeps a checkpoint and VAE / Text Encoder selection per preset, so "h3" (video), "ph3" (P-H3-Image stills) and
 "h3i" (MiniMax-H3-Image stills) switch between their sets of files in one click; the files still decide the variant.
 The rest of the extension reads the selected preset through preset_arch, preset_name, preset_values and preset_fps,
-which answer the same way in both systems; preset_sampling, shows_preset and entered_from_h3 answer only with the
+which answer the same way in both systems; preset_sampling, shows_preset and entered_from_another answer only with the
 registry.
 
 Frames are left out on purpose: Forge's video presets step the Frames slider by the frame rate, while H3 needs its
@@ -206,13 +206,19 @@ def shows_preset(name: str, is_img2img: bool, values) -> bool:
             and (own.cfg <= 0 or cfg == own.cfg))
 
 
-def entered_from_h3(name: str, is_img2img: bool, values) -> bool:
-    """Whether the controls on screen on entering H3 (as in shows_preset) were already those of one of H3's presets while
-    the dropdown showed another one, name: a second preset switch came before the first was done, so they are not what
-    the user had under it. False without the registry."""
+def entered_from_another(name: str, is_img2img: bool, values, is_h3) -> bool:
+    """Whether the controls on screen on entering H3 (as in shows_preset) were another preset's while the dropdown
+    already showed name: a second preset switch came before the first was done, so they are not what the user had under
+    it. The other one brought the H3 checkpoint: one of H3's presets, or one Forge keeps an H3 checkpoint for (is_h3
+    tells, from its name). False without the registry."""
     if not uses_registry() or preset_arch(name) in ("", *PRESETS):
         return False
-    return any(preset_arch(other) in PRESETS and shows_preset(other, is_img2img, values) for other in _registry_presets()[0])
+    from modules import shared
+
+    models = getattr(shared.opts, "forge_preset_models", None) or {}
+    return any(other != name and shows_preset(other, is_img2img, values)
+               and (preset_arch(other) in PRESETS or is_h3((models.get(other) or {}).get("checkpoint")))
+               for other in _registry_presets()[0])
 
 
 def _preset(arch: str, name: str, sampler: str, scheduler: str, steps: int, cfg: float, size: int = 0,
