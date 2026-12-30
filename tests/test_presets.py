@@ -221,6 +221,32 @@ class RegistryHelperTests(PresetCase):
         self.assertEqual([self.presets.preset_fps(name) for name in (None, "MiniMax H3", "P-H3-Image", "Gone")],
                          [0, 0, 0, 0])
 
+    def test_the_controls_right_after_a_preset_switch(self):
+        shows = self.presets.shows_preset
+        self.main_entry.ALL_PRESETS["Wan 2.2"].t2i.batch_size = 81
+        self.assertTrue(shows("Wan 2.2", False, (81, 3, "Euler", "Simple", 1)))
+        # one control that is not the preset's: H3's frames, sampler, schedule or CFG still on screen
+        for values in ((124, 1, "Euler", "Simple", 1), (81, 1, "Res Multistep", "Simple", 1), (81, 1, "Euler", "Beta", 1),
+                       (81, 1, "Euler", "Simple", 7)):
+            self.assertFalse(shows("Wan 2.2", False, values), values)
+        # img2img has its own values
+        self.assertFalse(shows("Wan 2.2", True, (81, 3, "Euler", "Simple", 1)))
+        self.assertTrue(shows("Wan 2.2", True, (1, 3, "Euler", "Simple", 1)))
+        # no CFG of its own: Forge keeps the one on screen
+        self.assertTrue(shows("MiniMax H3 Turbo", True, (1, 1, "Euler", "Simple", 7)))
+        self.assertFalse(shows("Gone", False, (81, 3, "Euler", "Simple", 1)))
+
+    def test_the_preset_a_quick_switch_ended_on(self):
+        under = self.presets.preset_under_h3
+        wan = self.main_entry.ALL_PRESETS["Wan 2.2"]
+        # the screen as H3 was entered has the values of one of H3's presets, a user's own included
+        self.assertIs(under("Wan 2.2", False, (1, 3, "Res Multistep", "Simple", 1)), wan.t2i)
+        self.assertIs(under("Wan 2.2", True, (1, 3, "H3-Image LCM", "Simple", 1)), wan.i2i)
+        # the user's own values under Wan, an H3 preset in the dropdown, and a name Forge does not have
+        self.assertIsNone(under("Wan 2.2", False, (33, 1, "Res Multistep", "Simple", 1)))
+        self.assertIsNone(under("MiniMax H3", False, (1, 3, "Res Multistep", "Simple", 1)))
+        self.assertIsNone(under("Gone", False, (1, 3, "Res Multistep", "Simple", 1)))
+
 
 class TablesHelperTests(PresetCase):
     """Before the registry the selected preset is the arch, and its values are the options of Settings' preset page."""
@@ -261,6 +287,10 @@ class TablesHelperTests(PresetCase):
     def test_preset_fps_is_is_video(self):
         self.assertEqual((self.presets.preset_fps("wan"), self.presets.preset_fps("h3"), self.presets.preset_fps()),
                          (16, 1, 1))
+
+    def test_no_telling_what_a_preset_switch_put_on_screen(self):
+        self.assertFalse(self.presets.shows_preset("h3", False, (1, 1, "Euler", "Beta", 1)))
+        self.assertIsNone(self.presets.preset_under_h3("wan", False, (1, 1, "Euler", "Beta", 1)))
 
 
 if __name__ == "__main__":

@@ -355,12 +355,33 @@ class Panel(MediaFields):
                 native_snapshot = saved.pop("native", None)
                 snapshot_preset = saved.pop("native_preset", preset_value)
                 if native_snapshot:
-                    if snapshot_preset == preset_value:
+                    switched = snapshot_preset != preset_value
+                    own = None
+                    if not switched and preset_value is not None:
+                        # two quick preset switches: the snapshot was taken when the dropdown already showed the second.
+                        # That one's values are on screen, or H3's went over them on entering
+                        from .native.presets import (
+                            preset_fps,
+                            preset_under_h3,
+                            shows_preset,
+                        )
+                        switched = shows_preset(preset_value, self.is_img2img, values)
+                        if not switched:
+                            own = preset_under_h3(preset_value, self.is_img2img,
+                                                  [config["value"] for config in native_snapshot])
+                    if own is not None:
+                        updates[0] = gr.update(**preset_frame_view(preset_fps(preset_value), own.batch_size))
+                        updates[1] = gr.update(**native_snapshot[1])
+                        updates[2] = gr.update(value=own.sampler)
+                        updates[3] = gr.update(value=own.scheduler)
+                        updates[4] = gr.update(value=own.cfg if own.cfg > 0 else native_snapshot[4]["value"])
+                    elif not switched:
                         updates = [gr.update(**config) for config in native_snapshot]
                     else:
                         # leaving through another UI preset: Forge's preset switch has already applied that preset's
-                        # Batch Size / Frames, sampler, schedule and CFG, and leaves Batch Count, which H3 hides at 1
-                        # (issue #18)
+                        # Batch Size / Frames, sampler, schedule and CFG (issue #18). It leaves alone what H3 hides:
+                        # Batch Count, at 1, and the Frames slider for a still image
+                        updates[0] = gr.update(visible=native_snapshot[0].get("visible", True))
                         updates[1] = gr.update(**native_snapshot[1])
             saved["active"] = active
             if current is None:

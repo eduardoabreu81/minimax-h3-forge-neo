@@ -267,13 +267,15 @@ class GradioSmoke(unittest.TestCase):
                 self.assertEqual((leave_wan[9]["maximum"], leave_wan[9]["step"], leave_wan[9]["label"]), (241, 16, "Frames"))
                 self.assertEqual(leave_wan[9]["value"], 129)
                 # leaving H3 through another UI preset (issue #18): Forge's preset switch has already applied that
-                # preset's Batch Size, sampler, schedule and CFG, so only the Batch Count H3 hid comes back
+                # preset's Batch Size, sampler, schedule and CFG, so only what H3 hides comes back: Batch Count, and
+                # the visibility of Batch Size
                 enter_sd = fn("Community", "Video", [p.name for p in components], {"active": False}, 2, 3, "DPM++ 2M", "Automatic", 7, "sd")
                 self.assertEqual((enter_sd[10]["value"], enter_sd[10]["visible"]), (1, False))
                 to_wan = fn("Regular", "Video", [], enter_sd[7], 81, 1, "Euler", "Simple", 5, "wan")
                 self.assertEqual(to_wan[10]["value"], 3)
                 self.assertTrue(to_wan[10]["visible"])
-                for index in (9, 11, 12, 13):
+                self.assertEqual(to_wan[9], {"visible": True, "__type__": "update"})
+                for index in (11, 12, 13):
                     self.assertEqual(to_wan[index], {"__type__": "update"})
                 self.assertNotIn("native", to_wan[7])
                 self.assertNotIn("native_preset", to_wan[7])
@@ -320,6 +322,111 @@ class GradioSmoke(unittest.TestCase):
             self.assertEqual(ui.preset_settings("txt2img"), ("Res Multistep", "Simple", 1.0))
             # no preset of the arch at all: the reference workflows'
             self.assertEqual(ui.preset_settings("txt2img", ui.H3I_PRESET), ("H3-Image LCM", "Simple", 1.0))
+
+
+NOTHING = {"__type__": "update"}
+WAN = (81, 1, "Euler", "Simple", 5)  # what Forge's preset switch puts on screen for the Wan preset below
+
+
+@unittest.skipUnless(importlib.util.find_spec("gradio"), "Gradio is optional for CPU tests")
+class PresetSwitchTests(unittest.TestCase):
+    """What the H3 panel does to Forge's own controls when H3 is left through another UI preset, with Forge Neo's preset
+    registry."""
+
+    def setUp(self):
+        import gradio as gr
+
+        from forge_h3 import ui
+
+        def preset(name, arch, fps, *values):
+            part = types.SimpleNamespace(**dict(zip(("batch_size", "sampler", "scheduler", "cfg", "step", "shift"), values)))
+            return types.SimpleNamespace(name=name, arch=arch, t2i=part, hr=part, i2i=part, fps=fps)
+
+        every = [preset("SD", "sd", 0, 1, "DPM++ 2M", "Automatic", 7, 30, 1.0),
+                 preset("Wan 2.2", "wan", 16, 81, "Euler", "Simple", 5, 20, 8.0),
+                 preset("MiniMax H3", "h3", 0, 1, "Res Multistep", "Simple", 1.0, 20, 12.0)]
+        forge = types.ModuleType("modules_forge")
+        forge.main_entry = types.ModuleType("modules_forge.main_entry")
+        forge.main_entry.ALL_PRESETS = {p.name: p for p in every}
+        forge.main_entry.DEFAULTS = {p.arch: p for p in every}
+        forge.presets = types.ModuleType("modules_forge.presets")
+        forge.presets.register_arch = lambda arch, preset: None
+        modules = types.ModuleType("modules")
+        modules.shared = types.SimpleNamespace(opts=types.SimpleNamespace(forge_preset="MiniMax H3"))
+        patches = [patch.dict(sys.modules, {"modules": modules, "modules_forge": forge, "modules_forge.presets": forge.presets,
+                                            "modules_forge.main_entry": forge.main_entry}),
+                   patch.object(ui, "checkpoint_info", lambda value: types.SimpleNamespace(filename=value)),
+                   patch.object(ui, "inspect_model", lambda filename: types.SimpleNamespace(role="dit")
+                                if filename == "h3" else None),
+                   patch.object(ui, "upscaler_names", lambda: [ui.UPSCALE_OFF]),
+                   patch("forge_h3.integration.module_paths", lambda values: []),
+                   patch("forge_h3.models.resolve_components", side_effect=ui.H3Error("not in this test"))]
+        for patcher in patches:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        ui.reset()
+        self.addCleanup(ui.reset)
+        with gr.Blocks() as demo:
+            for component in (gr.Slider(1, 8, value=1, step=1, label="Batch Size", elem_id="txt2img_batch_size"),
+                              gr.Slider(1, 128, value=1, step=1, label="Batch Count", elem_id="txt2img_batch_count"),
+                              gr.Dropdown(["Euler", "DPM++ 2M", "Res Multistep"], elem_id="txt2img_sampling"),
+                              gr.Dropdown(["Automatic", "Simple"], elem_id="txt2img_scheduler"),
+                              gr.Slider(1, 24, value=7, elem_id="txt2img_cfg_scale")):
+                ui.capture(component)
+            panel = ui.Panel(False)
+            for component in (gr.Dropdown([p.name for p in every], elem_id="forge_ui_preset"),
+                              gr.Dropdown(["h3", "other"], elem_id="setting_sd_model_checkpoint"),
+                              gr.Dropdown([], multiselect=True, elem_id="setting_sd_modules")):
+                ui.capture(component)
+        self.assertTrue(panel.bound)
+        self.update = next(fn.fn for fn in demo.fns.values() if getattr(fn.fn, "__name__", "") == "update")
+
+    def call(self, checkpoint, saved, native, preset, output="Video"):
+        """(saved, the five native updates: batch size, batch count, sampler, schedule, CFG)"""
+        result = self.update(checkpoint, output, [], saved, *native, preset)
+        self.assertEqual(result[0]["visible"], checkpoint == "h3")
+        return result[7], result[9:14]
+
+    def test_leaving_a_still_image_shows_the_frames_slider_again(self):
+        # Still image hides Batch Size / Frames, and Forge's preset switch does not touch its visibility
+        saved, native = self.call("h3", {"active": False}, (2, 3, "DPM++ 2M", "Automatic", 7), "SD", "Still image")
+        self.assertFalse(native[0]["visible"])
+        saved, native = self.call("other", saved, WAN, "Wan 2.2", "Still image")
+        self.assertEqual(native[0], {"visible": True, **NOTHING})
+        self.assertEqual((native[1]["value"], native[1]["visible"]), (3, True))
+        self.assertEqual(native[2:], [NOTHING] * 3)
+        # the module change that follows the checkpoint's leaves everything alone
+        self.assertEqual(self.call("other", saved, (81, 3, *WAN[2:]), "Wan 2.2")[1], [NOTHING] * 5)
+
+    def test_two_quick_preset_switches(self):
+        # the H3 event ran when the dropdown already showed the next preset, so the snapshot carries that name
+        for output in ("Video", "Still image"):
+            with self.subTest(output=output):
+                saved, _ = self.call("h3", {"active": False}, (1, 3, "Res Multistep", "Simple", 1), "Wan 2.2", output)
+                saved, native = self.call("other", saved, WAN, "Wan 2.2", output)
+                self.assertEqual(native[0], {"visible": True, **NOTHING})
+                self.assertEqual((native[1]["value"], native[1]["visible"]), (3, True))
+                self.assertEqual(native[2:], [NOTHING] * 3)
+
+    def test_two_quick_preset_switches_with_h3_last_on_screen(self):
+        # the same, but what H3 sets on entering reached the screen after the next preset's values
+        for output, frames in (("Video", 124), ("Still image", 124), ("Video", 5)):
+            with self.subTest(output=output, frames=frames):
+                saved, _ = self.call("h3", {"active": False}, (1, 3, "Res Multistep", "Simple", 1), "Wan 2.2", output)
+                saved, native = self.call("other", saved, (frames, 1, "Res Multistep", "Simple", 1), "Wan 2.2", output)
+                self.assertEqual(tuple(update["value"] for update in native), (81, 3, "Euler", "Simple", 5))
+                self.assertEqual((native[0]["label"], native[0]["maximum"], native[0]["step"], native[0]["visible"]),
+                                 ("Frames", 241, 16, True))
+                self.assertTrue(native[1]["visible"])
+
+    def test_leaving_through_the_checkpoint_restores_everything(self):
+        # no preset switch: H3's values are still on screen, so what was there before H3 comes back
+        for preset, before in (("Wan 2.2", (33, 2, "DPM++ 2M", "Automatic", 7)), ("MiniMax H3", (4, 2, "Euler", "Simple", 3))):
+            with self.subTest(preset=preset):
+                saved, _ = self.call("h3", {"active": False}, before, preset)
+                _, native = self.call("other", saved, (124, 1, "Res Multistep", "Simple", 1), preset)
+                self.assertEqual(tuple(update["value"] for update in native), before)
+                self.assertTrue(native[0]["visible"] and native[1]["visible"])
 
 
 if __name__ == "__main__":
