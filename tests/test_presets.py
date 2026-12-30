@@ -236,16 +236,21 @@ class RegistryHelperTests(PresetCase):
         self.assertTrue(shows("MiniMax H3 Turbo", True, (1, 1, "Euler", "Simple", 7)))
         self.assertFalse(shows("Gone", False, (81, 3, "Euler", "Simple", 1)))
 
-    def test_the_preset_a_quick_switch_ended_on(self):
-        under = self.presets.preset_under_h3
-        wan = self.main_entry.ALL_PRESETS["Wan 2.2"]
-        # the screen as H3 was entered has the values of one of H3's presets, a user's own included
-        self.assertIs(under("Wan 2.2", False, (1, 3, "Res Multistep", "Simple", 1)), wan.t2i)
-        self.assertIs(under("Wan 2.2", True, (1, 3, "H3-Image LCM", "Simple", 1)), wan.i2i)
+    def test_entering_h3_when_the_dropdown_already_shows_another_preset(self):
+        entered = self.presets.entered_from_h3
+        # the values of one of H3's presets, a user's own included
+        self.assertTrue(entered("Wan 2.2", False, (1, 3, "Res Multistep", "Simple", 1)))
+        self.assertTrue(entered("Wan 2.2", True, (1, 3, "H3-Image LCM", "Simple", 1)))
         # the user's own values under Wan, an H3 preset in the dropdown, and a name Forge does not have
-        self.assertIsNone(under("Wan 2.2", False, (33, 1, "Res Multistep", "Simple", 1)))
-        self.assertIsNone(under("MiniMax H3", False, (1, 3, "Res Multistep", "Simple", 1)))
-        self.assertIsNone(under("Gone", False, (1, 3, "Res Multistep", "Simple", 1)))
+        self.assertFalse(entered("Wan 2.2", False, (33, 1, "Res Multistep", "Simple", 1)))
+        self.assertFalse(entered("MiniMax H3", False, (1, 3, "Res Multistep", "Simple", 1)))
+        self.assertFalse(entered("Gone", False, (1, 3, "Res Multistep", "Simple", 1)))
+
+    def test_the_values_of_a_preset_for_the_tab(self):
+        turbo = self.main_entry.ALL_PRESETS["MiniMax H3 Turbo"]
+        self.assertIs(self.presets.preset_sampling("MiniMax H3 Turbo", False), turbo.t2i)
+        self.assertIs(self.presets.preset_sampling("MiniMax H3 Turbo", True), turbo.i2i)
+        self.assertIsNone(self.presets.preset_sampling("Gone", False))
 
 
 class TablesHelperTests(PresetCase):
@@ -290,7 +295,8 @@ class TablesHelperTests(PresetCase):
 
     def test_no_telling_what_a_preset_switch_put_on_screen(self):
         self.assertFalse(self.presets.shows_preset("h3", False, (1, 1, "Euler", "Beta", 1)))
-        self.assertIsNone(self.presets.preset_under_h3("wan", False, (1, 1, "Euler", "Beta", 1)))
+        self.assertFalse(self.presets.entered_from_h3("wan", False, (1, 1, "Euler", "Beta", 1)))
+        self.assertIsNone(self.presets.preset_sampling("wan", False))
 
 
 if __name__ == "__main__":

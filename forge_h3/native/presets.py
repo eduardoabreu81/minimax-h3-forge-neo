@@ -7,7 +7,8 @@
 Forge keeps a checkpoint and VAE / Text Encoder selection per preset, so "h3" (video), "ph3" (P-H3-Image stills) and
 "h3i" (MiniMax-H3-Image stills) switch between their sets of files in one click; the files still decide the variant.
 The rest of the extension reads the selected preset through preset_arch, preset_name, preset_values and preset_fps,
-which answer the same way in both systems; shows_preset and preset_under_h3 answer only with the registry.
+which answer the same way in both systems; preset_sampling, shows_preset and entered_from_h3 answer only with the
+registry.
 
 Frames are left out on purpose: Forge's video presets step the Frames slider by the frame rate, while H3 needs its
 17n + 5 grid, which the H3 panel sets when an H3 checkpoint is selected.
@@ -188,32 +189,30 @@ def preset_fps(name: str | None = None) -> int:
     return int(getattr(preset, "fps", 0) or getattr(default, "fps", 0) or 0)
 
 
-def _sampling(name: str, is_img2img: bool):
-    """The registry preset's values for the tab; None before the registry or for a name Forge does not have."""
+def preset_sampling(name: str, is_img2img: bool):
+    """The registry preset's values for the tab (its Sampling), as Forge's preset switch puts them on screen; a cfg of 0
+    is one the preset leaves alone. None before the registry or for a name Forge does not have."""
     return getattr(_registry_presets()[0].get(name), "i2i" if is_img2img else "t2i", None) if uses_registry() else None
 
 
 def shows_preset(name: str, is_img2img: bool, values) -> bool:
     """Whether the controls on screen (batch size, batch count, sampler, schedule, CFG) are the ones the UI preset sets,
     as right after Forge's preset switch. Without the registry there is no telling: False."""
-    part = _sampling(name, is_img2img)
-    if part is None:
+    own = preset_sampling(name, is_img2img)
+    if own is None:
         return False
     batch_size, _, sampler, scheduler, cfg = values
-    # Forge leaves the CFG alone when the preset has 0
-    return ((batch_size, sampler, scheduler) == (part.batch_size, part.sampler, part.scheduler)
-            and (part.cfg <= 0 or cfg == part.cfg))
+    return ((batch_size, sampler, scheduler) == (own.batch_size, own.sampler, own.scheduler)
+            and (own.cfg <= 0 or cfg == own.cfg))
 
 
-def preset_under_h3(name: str, is_img2img: bool, values):
-    """The values of the UI preset the dropdown shows, when the ones on screen on entering H3 (as in shows_preset) were
-    those of one of H3's own presets: a second preset switch came before the first was done, so they are not what the
-    user had under this preset. None when they may be, and without the registry."""
-    if not uses_registry() or preset_arch(name) in PRESETS:
-        return None
-    if not any(preset_arch(other) in PRESETS and shows_preset(other, is_img2img, values) for other in _registry_presets()[0]):
-        return None
-    return _sampling(name, is_img2img)
+def entered_from_h3(name: str, is_img2img: bool, values) -> bool:
+    """Whether the controls on screen on entering H3 (as in shows_preset) were already those of one of H3's presets while
+    the dropdown showed another one, name: a second preset switch came before the first was done, so they are not what
+    the user had under it. False without the registry."""
+    if not uses_registry() or preset_arch(name) in ("", *PRESETS):
+        return False
+    return any(preset_arch(other) in PRESETS and shows_preset(other, is_img2img, values) for other in _registry_presets()[0])
 
 
 def _preset(arch: str, name: str, sampler: str, scheduler: str, steps: int, cfg: float, size: int = 0,

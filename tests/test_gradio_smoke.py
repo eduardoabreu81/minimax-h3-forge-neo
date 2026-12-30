@@ -387,37 +387,39 @@ class PresetSwitchTests(unittest.TestCase):
         self.assertEqual(result[0]["visible"], checkpoint == "h3")
         return result[7], result[9:14]
 
-    def test_leaving_a_still_image_shows_the_frames_slider_again(self):
-        # Still image hides Batch Size / Frames, and Forge's preset switch does not touch its visibility
-        saved, native = self.call("h3", {"active": False}, (2, 3, "DPM++ 2M", "Automatic", 7), "SD", "Still image")
-        self.assertFalse(native[0]["visible"])
-        saved, native = self.call("other", saved, WAN, "Wan 2.2", "Still image")
+    def assert_wan(self, native):
+        """The Wan preset on screen, with the user's Batch Count back."""
+        self.assertEqual([update.get("value") for update in native], [81, 3, "Euler", "Simple", 5])
+        self.assertEqual((native[0]["label"], native[0]["maximum"], native[0]["step"], native[0]["visible"]),
+                         ("Frames", 241, 16, True))
+        self.assertTrue(native[1]["visible"])
+
+    def test_another_preset_ends_with_its_own_values(self):
+        for output in ("Video", "Still image"):  # Still image hides Batch Size / Frames, and Forge leaves it hidden
+            with self.subTest(output=output):
+                saved, native = self.call("h3", {"active": False}, (2, 3, "DPM++ 2M", "Automatic", 7), "SD", output)
+                self.assertEqual(native[0]["visible"], output == "Video")
+                saved, native = self.call("other", saved, WAN, "Wan 2.2", output)
+                self.assert_wan(native)
+                # the module change that follows the checkpoint's leaves everything alone
+                self.assertEqual(self.call("other", saved, (81, 3, *WAN[2:]), "Wan 2.2", output)[1], [NOTHING] * 5)
+
+    def test_two_quick_preset_switches(self):
+        # entered with the dropdown still on H3's preset or already on Wan's, and left with Wan's values on screen or
+        # with what H3 sets on entering, which reached it after Wan's
+        for entered in ("MiniMax H3", "Wan 2.2"):
+            for on_screen in (WAN, (124, 1, "Res Multistep", "Simple", 1), (5, 1, "Res Multistep", "Simple", 1)):
+                for output in ("Video", "Still image"):
+                    with self.subTest(entered=entered, on_screen=on_screen, output=output):
+                        saved, _ = self.call("h3", {"active": False}, (1, 3, "Res Multistep", "Simple", 1), entered, output)
+                        self.assert_wan(self.call("other", saved, on_screen, "Wan 2.2", output)[1])
+
+    def test_a_preset_forge_does_not_have_only_gets_back_what_h3_hides(self):
+        saved, _ = self.call("h3", {"active": False}, (2, 3, "DPM++ 2M", "Automatic", 7), "SD", "Still image")
+        _, native = self.call("other", saved, WAN, "Gone", "Still image")
         self.assertEqual(native[0], {"visible": True, **NOTHING})
         self.assertEqual((native[1]["value"], native[1]["visible"]), (3, True))
         self.assertEqual(native[2:], [NOTHING] * 3)
-        # the module change that follows the checkpoint's leaves everything alone
-        self.assertEqual(self.call("other", saved, (81, 3, *WAN[2:]), "Wan 2.2")[1], [NOTHING] * 5)
-
-    def test_two_quick_preset_switches(self):
-        # the H3 event ran when the dropdown already showed the next preset, so the snapshot carries that name
-        for output in ("Video", "Still image"):
-            with self.subTest(output=output):
-                saved, _ = self.call("h3", {"active": False}, (1, 3, "Res Multistep", "Simple", 1), "Wan 2.2", output)
-                saved, native = self.call("other", saved, WAN, "Wan 2.2", output)
-                self.assertEqual(native[0], {"visible": True, **NOTHING})
-                self.assertEqual((native[1]["value"], native[1]["visible"]), (3, True))
-                self.assertEqual(native[2:], [NOTHING] * 3)
-
-    def test_two_quick_preset_switches_with_h3_last_on_screen(self):
-        # the same, but what H3 sets on entering reached the screen after the next preset's values
-        for output, frames in (("Video", 124), ("Still image", 124), ("Video", 5)):
-            with self.subTest(output=output, frames=frames):
-                saved, _ = self.call("h3", {"active": False}, (1, 3, "Res Multistep", "Simple", 1), "Wan 2.2", output)
-                saved, native = self.call("other", saved, (frames, 1, "Res Multistep", "Simple", 1), "Wan 2.2", output)
-                self.assertEqual(tuple(update["value"] for update in native), (81, 3, "Euler", "Simple", 5))
-                self.assertEqual((native[0]["label"], native[0]["maximum"], native[0]["step"], native[0]["visible"]),
-                                 ("Frames", 241, 16, True))
-                self.assertTrue(native[1]["visible"])
 
     def test_leaving_through_the_checkpoint_restores_everything(self):
         # no preset switch: H3's values are still on screen, so what was there before H3 comes back
