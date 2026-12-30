@@ -8,7 +8,7 @@
 
 [![Forge Neo](https://img.shields.io/badge/Forge-Neo-blue)](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo)
 [![reForge](https://img.shields.io/badge/reForge-Gradio_6-blue)](https://github.com/Panchovix/stable-diffusion-webui-reForge)
-[![Version](https://img.shields.io/badge/Version-0.17.3-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
+[![Version](https://img.shields.io/badge/Version-0.17.4-brightgreen)](https://github.com/eduardoabreu81/minimax-h3-forge-neo)
 ![Status](https://img.shields.io/badge/Status-Work_in_progress-orange)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-green)](LICENSE)
 
@@ -48,9 +48,10 @@ Generate **videos with sound** with **[MiniMax H3](https://github.com/MiniMax-AI
 
 ## 🆕 What's New
 
-### v0.17.3 - Loads After An Incomplete Update
+### v0.17.4 - Switching Presets After A Still Image
 
-- **The extension loads when comfy-kitchen's version cannot be read** - an update of comfy-kitchen that did not finish could stop the extension at startup with `'NoneType' object has no attribute 'split'`, and the MiniMax H3 panel was missing. Now it loads, and the console says so when the version could not be checked ([#19](https://github.com/eduardoabreu81/minimax-h3-forge-neo/issues/19), thanks to [@abzaloff](https://github.com/abzaloff))
+- **Batch Size / Frames comes back after a still image** - leaving MiniMax H3 for another UI preset with Output on Still image left that slider hidden; now it shows again with the new preset's value
+- **Two quick preset switches keep the last preset's settings** - picking MiniMax H3 and then another preset right away could leave the wrong sampler, schedule, CFG and Frames on screen; now they are the ones of the preset you ended on
 
 Full version history: [Changelog](https://github.com/eduardoabreu81/minimax-h3-forge-neo/wiki/Changelog) on the wiki.
 
