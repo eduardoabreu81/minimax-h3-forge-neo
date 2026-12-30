@@ -112,6 +112,10 @@ if REFORGE:
 def settings():
     section = ("forge_h3", "MiniMax H3")
     shared.opts.add_option("h3_ffmpeg_path", shared.OptionInfo("", "H3 FFmpeg executable (empty = automatic)", section=section))
+    if not REFORGE:  # reForge saves its videos itself
+        shared.opts.add_option(integration.JSON_SETTING,
+                               shared.OptionInfo(True, "[H3] Save the settings in a .json file next to each video", section=section)
+                               .info("they are always inside the video too"))
     import gradio as gr
 
     shared.opts.add_option(integration.OUTPUT_SCALE_SETTING,

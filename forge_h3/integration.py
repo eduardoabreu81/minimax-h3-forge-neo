@@ -88,6 +88,7 @@ def script_selected(p) -> bool:
     return bool(getattr(p, "script_args", ())) and p.script_args[0] not in (0, None, "None")
 
 
+JSON_SETTING = "h3_save_json"
 OUTPUT_SCALE_SETTING = "h3_output_scale"
 # the setting's choices and the fraction of each side of a still that is kept
 OUTPUT_SCALES = {"1": Fraction(1), "3/4": Fraction(3, 4), "2/3": Fraction(2, 3), "1/2": Fraction(1, 2),
@@ -1110,7 +1111,11 @@ def _write_video(p, processed, request, generation):
                    references=request.references, infotext=infotext)
     if getattr(p, "h3_frame_instruction", False):
         sidecar["frame_instruction"] = frame_line.line(p.prompt, request.first_frame, request.last_frame, request.frames)
-    Path(output).with_suffix(".json").write_text(json.dumps(sidecar, indent=2), encoding="utf-8")
+    if getattr(shared.opts, JSON_SETTING, True):
+        try:
+            Path(output).with_suffix(".json").write_text(json.dumps(sidecar, indent=2), encoding="utf-8")
+        except OSError as error:  # the video is saved, with its settings inside
+            processed.comments += f"H3 settings not written next to the video: {error}\n"
     processed.video_path = output
     processed.comments += f"H3 video saved to {output}\n"
     chosen = getattr(p, "h3_upscale", None)

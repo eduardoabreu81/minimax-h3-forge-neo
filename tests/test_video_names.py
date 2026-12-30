@@ -1,5 +1,6 @@
 """Where the H3 video goes and what it is called: Forge Neo's own video folder and image naming rules (#14)."""
 
+import json
 import os
 import re
 import sys
@@ -10,6 +11,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 import forge_stubs
+
+# imported before the stand-ins go in: torch cannot be imported twice in a process
+import torch
 
 from forge_h3 import integration
 
@@ -40,6 +44,8 @@ def get_next_sequence_number(path, basename):
 class P:
     prompt = "a bird takes off"
     prompts = ["a bird takes off"]
+    negative_prompt = ""
+    steps, sampler_name, scheduler, cfg_scale = 8, "Euler", "Simple", 1.0
 
     def __init__(self, **override):
         self.override_settings = override
@@ -55,7 +61,7 @@ class VideoTargetTests(unittest.TestCase):
                                           save_images_add_number=True)
         images = forge_stubs.module("modules.images", FilenameGenerator=FilenameGenerator,
                                     get_next_sequence_number=get_next_sequence_number)
-        shared = forge_stubs.module("modules.shared", opts=self.opts)
+        shared = forge_stubs.module("modules.shared", opts=self.opts, state=types.SimpleNamespace(interrupted=False))
         modules = forge_stubs.module("modules", images=images, shared=shared)
         stubs = patch.dict(sys.modules, {"modules": modules, "modules.images": images, "modules.shared": shared})
         stubs.start()
@@ -89,6 +95,32 @@ class VideoTargetTests(unittest.TestCase):
         self.assertEqual(first.name, "5.mp4")
         first.write_bytes(b"")
         self.assertEqual(integration.video_target(P(), 5).name, "5-1.mp4")
+
+    def write(self):
+        def export(frames, audio, target, **_):
+            Path(target).write_bytes(b"video")
+            return str(target)
+
+        processed = types.SimpleNamespace(infotexts=["info"], info="info", comments="")
+        request = types.SimpleNamespace(width=64, height=64, frames=2, include_audio=False, first_frame=False, last_frame=False, mode="t2v", references=0)
+        with patch.object(integration, "export_video", export):
+            integration._write_video(P(), processed, request, types.SimpleNamespace(frames=torch.rand(2, 3, 8, 8), waveform=None, seed=123))
+        return Path(processed.video_path), processed.comments
+
+    def test_the_settings_go_next_to_the_video(self):
+        path, _ = self.write()
+        self.assertEqual(json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))["seed"], 123)
+
+    def test_the_settings_file_can_be_turned_off(self):
+        self.opts.h3_save_json = False
+        path, _ = self.write()
+        self.assertEqual(list(path.parent.iterdir()), [path])
+
+    def test_a_video_stays_when_its_settings_cannot_be_written(self):
+        with patch.object(Path, "write_text", side_effect=PermissionError("read only")):
+            path, comments = self.write()
+        self.assertTrue(path.is_file())
+        self.assertIn("read only", comments)
 
 
 class RefinerTests(unittest.TestCase):

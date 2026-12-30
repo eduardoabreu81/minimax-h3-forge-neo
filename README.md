@@ -411,7 +411,7 @@ With the default range, a person or object turning on itself may "morph" instead
 - For still images above 2048x2048, install [Resolution Plus](https://github.com/eduardoabreu81/sd-resolution-plus-neo): Forge's Width and Height sliders usually stop at 2048, and it raises them to 8192, with presets by megapixels (4, 8, 16 MP) and a ratio lock
 - Restart Forge before changing the text encoder
 - Keep the same seed when comparing settings
-- Keep the MP4 and the JSON file saved next to it - it records the settings
+- Keep the MP4 and the JSON file saved next to it - it records the settings. If you do not want that file, turn it off in **Settings** → **MiniMax H3**: the settings are also inside the MP4
 - Use the files listed above first; a checkpoint called H3 elsewhere may be a different format
 - Commercial use of the videos needs a commercial license from MiniMax - check the model's license first
 
